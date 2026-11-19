@@ -37,6 +37,7 @@ With `--day`, it also writes each issue's title, link and body into `<day>/batch
 - **`good first issue`, and no PR covers it:** remove the label before starting, so no one picks it up meanwhile. The command is printed; it's outward, so run it on its own.
 - **Outside the milestone asked for:** leave it out, and say so, rather than run ahead.
 - **Closed already:** leave it out.
+- **An issue that changes how something reads,** syntax or what a line becomes: under its box in `batch.md`, write how CommonMark, or reader's nearest rule, already reads the same shape (a label alone on its line as a bullet alone, an aside's lines as a quote's `>` lines), and whether the issue's example and suggested fix agree with it. Where they don't, say so there, with what following it would change, before any work; gh-219 built a look-ahead to allow a blank line that a bullet alone doesn't, and took it out three polishes later.
 - **Wording not ticked:** tell the contributor `batch.md` is ready, and wait. They change an issue on GitHub themselves, or ask in an aside there, in which case edit the issue on GitHub before the work starts and say under their aside what changed, so the issue stays the record. Answer their asides as in `review-round`. For an overnight run, this is done as they hand it over, before they go.
 
 ## When an issue joins later
