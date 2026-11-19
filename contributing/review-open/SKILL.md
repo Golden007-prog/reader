@@ -35,6 +35,8 @@ Give `--look` in the order they should look at them; the index lists them in tha
 - No staged boxes and no badge beside an item: its section, and its own file's progress, already say where it stands.
 - Link issues as `gh:<owner>/<repo>#N[gh-N]`, as `review-open.mjs` does.
 
+- **A code read,** once a week, in the first review on or after Monday, when the contributor picked an area in `batch.md`: a `## Code read` section after **Found along the way**, one line linking `read/<area>.md` in the day folder. That page is what the area does, how it's wired, where it's tangled and what you'd change, with `[name]($reader/<path>)` links to the code, short enough to read in about twenty minutes, as gh-282's page on `SHARED_ENV` was. It's apart from the batch: their asides on it are answered as any others, what comes of it is an issue or a polish with an outcome in the margin, and it never holds up `review-close`, which leaves `read/` out.
+
 ## 4. Fill in each item, `gh-N/review.md`
 
 Everything about an item lives in its folder: its `review.md`, its try files (`try-<what>.md`) or folders (`try-<what>/`), and `shots/`. A **Done, nothing to look at** item has no folder, **Found along the way** stays in the index, and a retro's side pages go in `retro/`.

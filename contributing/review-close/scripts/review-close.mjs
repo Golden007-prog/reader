@@ -74,7 +74,8 @@ check(!undecided.length, 'each item has its Closing, asking whether its issue st
 // The last box, ticked once it's merged: "Then: push, open the PR, merge it." (older days: "fast-forward").
 const left = boxes(day).filter((b) => !/Then: (?:push|fast-forward)/.test(b.text));
 check(!left.length, 'no boxes left open', left.map((b) => `\n  ${b.at}: ${b.text.slice(0, 90)}`).join(''));
-const asides = open(day).filter((a) => !a.at.startsWith('retro.md'));
+// The retro waits for after the merge, and a code read is apart from the batch.
+const asides = open(day).filter((a) => !a.at.startsWith('retro.md') && !/^read[\\/]/.test(a.at));
 check(!asides.length, `no asides waiting on ${c.ai}`, asides.map((a) => `\n  ${a.at}: ${a.text.slice(0, 90)}`).join(''));
 // files() skips .reader, whose backups have directories named for each file.
 const fills = files(day).filter((f) => fs.readFileSync(f, 'utf8').includes('<fill'));

@@ -35,6 +35,7 @@ With `--day`, it also writes each issue's title, link and body into `<day>/batch
 
 - **An open PR:** read it. If it covers the issue, leave the issue out of the batch and say so; the other contributor's work comes first.
 - **`good first issue`, and no PR covers it:** remove the label before starting, so no one picks it up meanwhile. The command is printed; it's outward, so run it on its own.
+- **A code read,** for a batch whose review is the first on or after a Monday: at the end of `batch.md`, offer three areas of the code, each with why, such as the most changed since the last read, the one most polished in reviews, or one a bug crossed into from another feature, as a choice they pick one of, or none this week. `review-open` writes the read.
 - **Grouped by feature:** where the milestone allows, a batch's issues touch the same features, so building it reads fewer of them; keep its size as asked.
 - **Outside the milestone asked for:** leave it out, and say so, rather than run ahead.
 - **Closed already:** leave it out.
