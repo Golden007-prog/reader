@@ -428,8 +428,23 @@ const freePort = () => new Promise((resolve) => {
   });
 });
 
+// Safari Technology Preview takes the front while it's driven, and with it whatever
+// the contributor is typing; nothing hands the front back (see the 2026-11-18 retro).
+// So it says so first, a notification and 5 seconds, once for runs back to back:
+// not again within two minutes of the last, which a stamp in the temp folder keeps.
+const WARNED = path.join(os.tmpdir(), 'reader-browse-safari-warned');
+async function warnSafari() {
+  try { if (Date.now() - fs.statSync(WARNED).mtimeMs < 120000) return touch(); } catch { /* never warned */ }
+  spawnSync('osascript', ['-e', 'display notification "Safari Technology Preview takes the front in 5 seconds, for a check." with title "reader: Safari check"']);
+  console.log('note  Safari Technology Preview takes the front in 5 seconds');
+  await new Promise((r) => setTimeout(r, 5000));
+  touch();
+}
+function touch() { try { fs.writeFileSync(WARNED, ''); } catch { /* warns again next time */ } }
+
 async function safari(url) {
   if (!fs.existsSync(STP)) throw new Error('Safari Technology Preview is not installed');
+  await warnSafari();
   const port = await freePort();
   // Ending the session doesn't quit the browser it started in automation mode,
   // so whichever of those wasn't running before this run is ended with it.
