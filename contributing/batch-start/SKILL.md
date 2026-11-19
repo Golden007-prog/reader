@@ -35,6 +35,7 @@ With `--day`, it also writes each issue's title, link and body into `<day>/batch
 
 - **An open PR:** read it. If it covers the issue, leave the issue out of the batch and say so; the other contributor's work comes first.
 - **`good first issue`, and no PR covers it:** remove the label before starting, so no one picks it up meanwhile. The command is printed; it's outward, so run it on its own.
+- **Grouped by feature:** where the milestone allows, a batch's issues touch the same features, so building it reads fewer of them; keep its size as asked.
 - **Outside the milestone asked for:** leave it out, and say so, rather than run ahead.
 - **Closed already:** leave it out.
 - **An issue that changes how something reads,** syntax or what a line becomes: under its box in `batch.md`, write how CommonMark, or reader's nearest rule, already reads the same shape (a label alone on its line as a bullet alone, an aside's lines as a quote's `>` lines), and whether the issue's example and suggested fix agree with it. Where they don't, say so there, with what following it would change, before any work; gh-219 built a look-ahead to allow a blank line that a bullet alone doesn't, and took it out three polishes later.
@@ -51,6 +52,8 @@ node scripts/batch-start.mjs <milestone> 267 --day <review date>
 The checks are the same, so it's the same script, not a step of its own. An issue I filed that day can't have a PR yet, but its milestone can be wrong, and the retro's owed outcomes still apply. Say in the review's index which issues joined later, and that they were checked.
 
 ## 3. Then lay out the work
+
+Build the batch in a new session of its own, started from this skill and `batch.md`, and keep long output, tests, lint and `browse.mjs`, in a file, reading back only what failed, as `review-round` says.
 
 The git steps are scripted, so they come out the same each time; don't do them by hand.
 

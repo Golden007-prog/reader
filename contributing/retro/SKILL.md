@@ -11,6 +11,8 @@ description: Run a retro of a review round in reader-markdown with the contribut
 
 ## Write the cards
 
+Open the retro with what this review cost against the last, under its first lines, from `node scripts/cost.mjs <last review date> <this review date>`, and say what moved it: how long sessions ran, forks, the size of the batch.
+
 Before writing, gather evidence rather than going from memory: the review file, the commits, whether earlier Tries really happened. If you've lost part of the conversation, say so at the top of the file.
 
 - Syntax is in `docs/notes.md`: `Good (<ai>):`, `Bad (<ai>):`, `Try (<ai>):`. Answers are `A (<ai>):`. Continuation lines carry straight on, with no blank line, and each sentence on its own line. Don't start a continuation line with `Good:`, as each of those is a card of its own.

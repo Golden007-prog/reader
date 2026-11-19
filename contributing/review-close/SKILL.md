@@ -11,7 +11,7 @@ description: Bring a finished review of reader work to main. Use when the contri
 node scripts/review-close.mjs <day folder> <worktree>
 ```
 
-It checks that the worktree is clean, main matches origin, the branch has all of main, the repo allows merge commits, every issue has a merge saying `Closes gh-N`, tests and lint pass, no boxes, choices or asides are left waiting, each item has its `## Closing` (older days: `### Issue or PR`) with a choice picked, and every criterion in its **Acceptance Criteria** is ticked and every `Try:` tried, and no `<fill>` is left. Once nothing is in the way, it writes the PR's body into the day folder as `pr.md` and prints the outward steps, running none of them. Do what each item's choice says: a PR, or a closing comment. Also look at these yourself:
+It checks that the worktree is clean, main matches origin, the branch has all of main, the repo allows merge commits, every issue has a merge saying `Closes gh-N`, tests and lint pass, no boxes, choices or asides are left waiting, each item has its `## Closing` (older days: `### Issue or PR`) with a choice picked, and every criterion in its **Acceptance Criteria** is ticked and every `Try:` tried, and no `<fill>` is left. Once nothing is in the way, it writes the PR's body into the day folder as `pr.md`, with what the review cost so far when Claude Code's logs are there, and prints the outward steps, running none of them. Do what each item's choice says: a PR, or a closing comment. Also look at these yourself:
 
 - **Issue titles:** they become release notes. Do they still say what shipped? Behaviour, no version numbers, "should" only for bugs.
 - **Parent issues:** would this close their last child?

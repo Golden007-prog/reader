@@ -9,6 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { boxes, files, open } from '../../lib/asides-open.mjs';
 import { config, ghCommand, literal, tilde } from '../../lib/config.mjs';
 import { counts, line } from '../../lib/counts.mjs';
+import * as cost from '../../lib/cost.mjs';
 import { title } from '../../lib/issues.mjs';
 
 const [dayArg, worktree] = process.argv.slice(2);
@@ -90,12 +91,15 @@ const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
 const prTitle = `Batch ${branch.replace(/^review\//, '')}`;
 const summary = index.replace(/^---\n[\s\S]*?\n---\n/, '').trim().split('\n')[0];
 const tally = line({ ...counts(worktree, { checks: false }), pushed: undefined });
+// What the review cost so far, if Claude Code's logs are here; another AI's aren't.
+const logs = cost.folders(c.main, c.meetings);
+const spent = logs.length ? (({ from, to }) => `\nCost, from Claude Code's logs at the API's list price: ${cost.line(cost.usage(logs, from, to))}.`)(cost.span(c.main, path.basename(day))) : '';
 const body = path.join(day, 'pr.md');
 fs.writeFileSync(body, `${summary}
 
 ${issues.map((n) => `- #${n} ${title(n)}`).join('\n')}
 
-${tally}; tests and lint pass.
+${tally}; tests and lint pass.${spent}
 Each issue's merge commit says \`Closes gh-N\`, so merge this with a merge commit, not a squash or a rebase, and each closes its issue.
 `);
 

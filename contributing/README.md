@@ -9,6 +9,11 @@ They're optional; [CONTRIBUTING.md](../CONTRIBUTING.md#working-in-batches) says 
 - `review-close`: check that nothing's left, then open the batch's PR into `main`.
 - `retro`: a retro of how the review went.
 
+Start each step in a new session: building the batch, `review-open`, each morning or half-day of review rounds, `review-close`, and the retro.
+Every call reads the whole conversation again, so a session's calls cost more the longer it runs: on 2026-11-17, one afternoon's calls grew from 197K tokens each to 451K.
+What the next session needs is already in the skills, the day's folder and its index, so each step starts by reading the index for where things stand.
+`node contributing/review-close/scripts/cost.mjs <review date>` says what a review cost, from Claude Code's logs.
+
 ## Set up
 
 ```sh
