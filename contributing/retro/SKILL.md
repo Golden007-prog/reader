@@ -19,6 +19,7 @@ Before writing, gather evidence rather than going from memory: the review file, 
 - Keep code on one line inside a card, since a fence ends it.
 - Be honest about your own misses, especially promises from the last retro. Cover what they ask about: the watcher, the back-and-forth, how well what's left is understood, the quality of their input.
 - Answer each carried Try: did it happen, how did it go, and what now?
+- End with a `Try (<ai>):` card naming at most three steps from this review's skills that were done by hand and that a script could do the same each time, each with a proposal. What's agreed is built before the next batch, its card ending `Outcome: <what>, waiting on me`, which `batch-start` lists as owed until it's done.
 
 ## One discussion at a time
 
