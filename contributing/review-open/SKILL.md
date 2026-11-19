@@ -29,10 +29,10 @@ Give `--look` in the order they should look at them; the index lists them in tha
 
 - **The first lines answer "where are we?"**: the branch, counts of issues, commits and tests, whether lint is clean, what's pushed. Run `node scripts/counts.mjs <worktree>` again before handing over, if anything's been committed since.
 - **The order** is: where we are and **Send to <ai>**; **Please look**; **Done, nothing to look at**; **Found along the way**; and last, `## [ ] Before merging`, so that the page reads as the merge waiting on everything above it.
-- **Before merging** lists what only the contributor can do about the whole batch, as `- [ ]`, then **Waiting on me**, **Waiting on a contributor** and what's left in the milestone, and ends with "Then: push, open the PR, merge it." as its last box. Never a box to look at the items, which their staged boxes and `# [ ] Review` already say, and never a check for one item, which goes in its **Acceptance Criteria**.
-- **Please look** items go in the order to look at them, said in a line above them ("Start with gh-237, as …"). Each is a `###` heading named for what it does, so that the outline lists it, with its staged box and one line of status under it.
+- **Before merging** lists what only the contributor can do about the whole batch, as `- [ ]`, then **Waiting on me**, **Waiting on a contributor** and what's left in the milestone, and ends with "Then: push, open the PR, merge it." as its last box. Never a box to look at the items, which their boxes and `# [ ] Review` already say, and never a check for one item, which goes in its **Acceptance Criteria**.
+- **Please look** items go in the order to look at them, said in a line above them ("Start with gh-237, as …"). Each is a `###` heading named for what it does, so that the outline lists it, with a plain box, `- [ ]`, and one line of status under it; tick the box when its file's `# [ ] Review` is done, and move it to **Done**.
 - An item that needs them to check it in a browser is not **Done, nothing to look at**: it goes under **Please look**, with its browsers in its **Acceptance Criteria**.
-- Staged boxes, for **Please look** items only, come from the front matter's `multibox:` / `stages: heard, agreed, done`. Heard: I've explained it. Agreed: we've settled it. Done: it's finished, and it names its outcome.
+- No staged boxes and no badge beside an item: its section, and its own file's progress, already say where it stands.
 - Link issues as `gh:<owner>/<repo>#N[gh-N]`, as `review-open.mjs` does.
 
 ## 4. Fill in each item, `gh-N/review.md`
@@ -54,7 +54,7 @@ Its shape is the one `review-open.mjs` writes: it reads in the order the contrib
 - Once a criterion is settled, say its outcome in the margin, as an aside of yours with the `Outcome` topic (`topic o: Outcome`, which `review-open.mjs` declares), straight under what it settles and never among a question's choices: `~co gh-N filed.`, `~co Fixed in <hash>.`, or `~co No change, because …`. It shows your name and an Outcome pill, and the masthead counts them.
 - An answer with its choices under it, `A (<name>): ->` and the `- ( )` lines indented beneath, is fine wherever it draws; inside a criterion, a list item, `Q (<ai>):` with its choices under it draws as a question too.
 - **`## Closing`**: compare the issue with what shipped and give your reasoning, then `Q (<ai>): Does gh-N still describe what shipped?` with its four choices: the issue stands; it stands, with this closing comment, the comment drafted as a quote under that choice, so picking it agrees to those words; a PR replaces it; or something else.
-- Something only to make them aware gets a plain box, never the three stages: every line under **Done, nothing to look at**, and anything like it in an item.
+- Something only to make them aware gets a plain box too: every line under **Done, nothing to look at**, and anything like it in an item.
 
 ## 5. Before handing over
 
