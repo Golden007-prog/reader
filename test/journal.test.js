@@ -192,7 +192,7 @@ test('each feeling is a card tinted its own background, its choice and closest w
   for (const now of [EVENING, CLOSING]) {
     const feeling = drawn(now)[11];
     assert.match(feeling, /<div class="grid grid-items cards" style="--grid: 2"/);
-    const items = [...feeling.matchAll(/<li class="bg task" style="--bg: (\w+)"[^>]*><input type="radio" class="choice-box"[^>]*> <strong>([^<]+)<\/strong>\n<span class="field"/g)]
+    const items = [...feeling.matchAll(/<li class="bg task" style="--bg: (\w+)"[^>]*><input type="radio" class="choice-box"[^>]*> (?:<span data-line="\d+">)?<strong>([^<]+)<\/strong>(?:<\/span>)?\n<span class="field"/g)]
       .map(([, bg, name]) => [name, bg]);
     assert.deepEqual(items, [
       ['High energy · Unpleasant', 'mistyrose'],
