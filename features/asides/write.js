@@ -120,6 +120,8 @@ function readable(lines) {
 /**
  * The asides in `src`, a file as written, as the parser reads them
  * (preprocess.js), each line counted in the file: its `line` and `lines`,
+ * its `anchor`, one past the line it's about (`anchor - 1`, counted as
+ * `line` is, the line `writeAside` was given),
  * its `text`, who it's `by` and what it's about, its `select`ed words, its
  * `box` and its `replies`.
  */

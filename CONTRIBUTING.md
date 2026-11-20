@@ -205,7 +205,7 @@ feature's `api.js` for what's that feature's to know:
 
 | | |
 | --- | --- |
-| `reader/render` | `render`, `makeRenderer` and `titleOf`: markdown to a page, `{ css, body, title }` |
+| `reader/render` | `render`, `makeRenderer`, `titleOf` and `FEATURES`: markdown to a page, `{ css, body, title }`, with every feature or only some |
 | `reader/export` | `exportHtml`: a page as one HTML file, as `reader export` writes it |
 | `reader/asides` | `declareReviewer`, `writeAside` and `readAsides`: asides written into a file as reader reads them, and read back |
 
