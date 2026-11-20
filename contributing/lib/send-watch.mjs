@@ -11,6 +11,22 @@ import { parseArgs } from 'node:util';
 import { files, open } from './asides-open.mjs';
 import { config, literal } from './config.mjs';
 
+/**
+ * What a Send box at `rel` (a path from the day folders, with /) is about, as a
+ * test of a waiting thing's `at`: the day's own review.md is about the whole day;
+ * an item's box, in gh-N/review.md, is about everything in its folder. (Older
+ * days: review/gh-N.md, with the day's try/.)
+ */
+export function sentAbout(rel) {
+  const day = rel.split('/')[0];
+  const dir = path.posix.dirname(rel);
+  const whole = rel === `${day}/review.md`;
+  const legacy = path.posix.basename(dir) === 'review';
+  return (w) => whole
+    || (legacy ? w.at.startsWith(`${rel}:`) || w.at.startsWith(`${day}/try/`) || w.at.startsWith(`${rel.replace(/\.md$/, '')}/`)
+      : dir === day ? w.at.startsWith(`${rel}:`) : w.at.startsWith(`${dir}/`));
+}
+
 /** Whether the day in `dir` is merged: its index's last box, "Then: push, open the PR, merge it.", ticked. */
 export function merged(dir) {
   const index = path.join(dir, 'review.md');
@@ -49,15 +65,7 @@ export async function main(argv) {
             // Paths with /, as asides-open gives them, on every system.
             const rel = path.relative(ROOT, f).split(path.sep).join('/');
             const day = rel.split('/')[0];
-            // The day's own review.md is about the whole day. An item's box, in gh-N/review.md, is
-            // about everything in its folder. (Older days: review/gh-N.md, with the day's try/.)
-            const dir = path.posix.dirname(rel);
-            const whole = rel === `${day}/review.md`;
-            const legacy = path.posix.basename(dir) === 'review';
-            const about = (w) => whole
-              || (legacy ? w.at.startsWith(`${rel}:`) || w.at.startsWith(`${day}/try/`) || w.at.startsWith(`${rel.replace(/\.md$/, '')}/`)
-                : dir === day ? w.at.startsWith(`${rel}:`) : w.at.startsWith(`${dir}/`));
-            const waiting = open(ROOT, path.join(ROOT, day)).filter(about);
+            const waiting = open(ROOT, path.join(ROOT, day)).filter(sentAbout(rel));
             // One left ticked in a day already merged isn't a send: what's answered there,
             // picks and ticks as well as asides, is done with.
             if (first && merged(path.join(ROOT, day))) return was.set(key, ticked);

@@ -42,8 +42,8 @@ That only finds asides and retro cards, so always read the whole sent file too: 
 
 - **Settled in chat:** add `Decision:` under the item right then, with why and what was turned down. Old decisions stay, struck through. Chat is faster, but it's lost in a crash, and the file is the record.
 - Tick an item's box once its file's Review is done, and give a Done item its outcome, as `review-open` says: an aside, `~co …`, in the margin under what it settles, never among its choices.
-- When an item is Done, move it to **Done** at the bottom of the index, so that what's open stays at the top.
-- **A criterion added to an item already done reopens it,** so that it's plain there's more to do: in its file, untick `# [ ] Review` and `## [ ] Acceptance Criteria`; in the index, move it back to **Please look**, its box unticked, and a line under it saying what's new.
+- When an item is Done, it moves to **Done** at the bottom of the index, so that what's open stays at the top; `round-end.mjs` moves it (below).
+- **A criterion added to an item already done reopens it,** so that it's plain there's more to do: in its file, untick `# [ ] Review` and `## [ ] Acceptance Criteria`; in the index, `round-end.mjs` moves it back to **Please look**, its box unticked, and you fill in the line under it saying what's new.
 - **A thread that gets long:** suggest breaking it out into a file of its own.
 - Ask whether a piece exists only to support another before building it: "This warning is here because the icon disappears; should it disappear?"
 - Fixes during review are commits ending `Polish gh-N` on the branch. If the server's code changed and they're looking, say so first.
@@ -52,6 +52,6 @@ That only finds asides and retro cards, so always read the whole sent file too: 
 ## Finish the round
 
 - Run `asides-open` again, and give its mark, `~~c`, to any line of yours it lists under "To check" that's a reply carried on, indented as before gh-305; one that's the page's own stays.
-- Untick their **Send to <ai>**, so that they know it's done.
+- Run `node scripts/round-end.mjs <day folder>` rather than doing these by hand: it ticks an item's box in the index once its file's `# [x] Review` is, and moves it to **Done**; moves one whose Review is unticked again back to **Please look**, with a `<fill>` for what's new; and unticks each **Send to <ai>** with nothing left waiting in what it's about, so that they know it's done. It says what it changed, and each Send it left ticked, with what's still waiting. Then rewrite a moved item's line to say how it ended, and fill in what's new on one that came back.
 - Start the watcher again, in the background: `node scripts/send-watch.mjs 2000 --once`. It watches every day folder. Don't tell them each time.
 - In chat: only what they need, and what's next.
