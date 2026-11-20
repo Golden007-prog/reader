@@ -1,0 +1,235 @@
+/**
+ * Writing an aside into a document from code, as the parser reads it
+ * (preprocess.js), so that code adding one, such as a review copy taking a
+ * reviewer's notes (#68) or reader-margin committing a commenter's, doesn't
+ * spell the syntax out again and drift from it (gh-315).
+ *
+ *   let { src, alias } = declareReviewer(src, 'Maria');   // `reviewer à: Maria`
+ *   src = writeAside(src, { line: 41, alias, text: 'Which dog?' });
+ *
+ * An aside is only its own `~` lines (gh-305): it's written straight under
+ * the line it's about, or under the asides already there, every line of it
+ * with its mark. What someone typed is escaped where it would read as more
+ * than the aside's text: a heading, a rule, a fence, raw HTML, a form or a
+ * note of reader's, a box that resolves a thread, or another aside. A list,
+ * a quote and emphasis stay, as in a comment on GitHub.
+ */
+
+import { preprocess } from './preprocess.js';
+import { makeKey, readEntry } from '../key.js';
+import { STYLES } from '../mark.js';
+import { frontMatter, fenced } from '../source.js';
+
+// An HTML comment on lines of its own, which the page drops (src/page.js).
+const COMMENT_START = /^ {0,3}<!--/;
+
+// The start of an aside's or a reply's line, and its run of aliases.
+const ASIDE_RUN = /^[ \t]*~(?!~)([^\s~[]*)/;
+const REPLY_RUN = /^[ \t]*~~([^\s~[]*)/;
+
+/**
+ * The characters `declareReviewer` gives a new reviewer, in order: accented
+ * Latin letters, then Greek and Cyrillic ones, then CJK, so ASCII is left to
+ * the writer's own reviewers and topics. Each is one UTF-16 unit, as an
+ * alias is read (`reviewer à: Maria`, features/key.js).
+ */
+const POOL = [
+  ...'àáâäãåāăąèéêëēĕėęěìíîïĩīĭįòóôöõōŏőøùúûüũūŭůűųýÿŷñńņňçćĉċčďđĝğġģĥħĵķĺļľłŕŗřśŝşšţťŧźżžþðæœ',
+  ...'αβγδεζηθικλμνξοπρστυφχψω',
+  ...'бвгджзийклмнпрстфхцчшщэюя',
+  ...Array.from({ length: 0x9fff - 0x4e00 + 1 }, (_, i) => String.fromCharCode(0x4e00 + i)),
+];
+
+/** A file -> its lines, and how they're rejoined, so no other line changes. */
+function linesOf(src) {
+  const s = String(src);
+  const eol = /\r\n/.test(s) ? '\r\n' : '\n';
+  return { lines: s.split(/\r?\n/), eol };
+}
+
+/** The front matter's lines, `[start, end)`, or null when there's none. */
+function matterOf(lines) {
+  const m = frontMatter(lines);
+  return m ? { start: 0, end: m.end, meta: m.meta } : null;
+}
+
+/** The file's key: each alias it declares, reviewers and topics. */
+function keyOf(lines) {
+  const m = frontMatter(lines, { keys: ['reviewer', 'topic'] });
+  if (!m) return new Map();
+  return makeKey(m.meta.entry('reviewer', 'topic').map((e) => readEntry(e.line)).filter(Boolean));
+}
+
+/**
+ * Declares `name` a reviewer in `src`'s front matter, or finds the alias
+ * they already have: `{ src, alias, added }`. A new one is given a
+ * character no alias in the file uses, from the accented letters on, and
+ * written after the file's last reviewer, or at the end of its front
+ * matter, which is made if there's none.
+ */
+export function declareReviewer(src, name, { color } = {}) {
+  const who = String(name ?? '').trim();
+  if (!who || /[\n\r,]/.test(who)) throw new TypeError(`A reviewer's name is one line, with no comma: ${JSON.stringify(name)}`);
+  if (color != null && !/^(?:#[0-9a-f]{3,8}|[a-z]+)$/i.test(color)) throw new TypeError(`Not a colour: ${JSON.stringify(color)}`);
+  const { lines, eol } = linesOf(src);
+  const key = keyOf(lines);
+  const had = [...key.values()].find((e) => e.kind === 'reviewer' && e.name === who);
+  if (had) return { src: String(src), alias: had.alias, added: false };
+
+  const alias = POOL.find((c) => !key.has(c));
+  if (!alias) throw new RangeError('Every alias is taken');
+  const entry = `reviewer ${alias}: ${who}${color ? `, ${color}` : ''}`;
+  const matter = matterOf(lines);
+  if (!matter) return { src: ['-----', entry, '-----', '', ...lines].join(eol), alias, added: true };
+  // After the last reviewer, or, with none, before the closing fence.
+  let at = matter.end - 1;
+  for (let i = matter.start + 1; i < matter.end - 1; i++) if (readEntry(lines[i])?.kind === 'reviewer') at = i + 1;
+  lines.splice(at, 0, entry);
+  return { src: lines.join(eol), alias, added: true };
+}
+
+/**
+ * Each line of the file that's drawn as written, as the parser sees it:
+ * the front matter and comments blanked, line for line, so every line
+ * keeps its number. And which lines those were, and which are fenced code.
+ */
+function readable(lines) {
+  const out = lines.slice();
+  const hidden = new Set();
+  const matter = matterOf(lines);
+  if (matter) for (let i = matter.start; i < matter.end; i++) hidden.add(i);
+  const code = fenced();
+  const fencedLines = new Set();
+  for (let i = matter?.end ?? 0; i < lines.length; i++) {
+    if (code(lines[i])) {
+      fencedLines.add(i);
+      continue;
+    }
+    if (COMMENT_START.test(lines[i])) {
+      let at = lines[i].indexOf('<!--') + 4;
+      for (; i < lines.length; i++, at = 0) {
+        hidden.add(i);
+        if (lines[i].includes('-->', at)) break;
+      }
+    }
+  }
+  for (const i of hidden) out[i] = '';
+  return { out, hidden, fenced: fencedLines };
+}
+
+/** The last line of a thread: its aside's, or its last reply's. */
+const endOf = (a) => Math.max(...a.lines, ...(a.replies ?? []).flatMap((r) => r.lines));
+
+/**
+ * One line of what someone typed, escaped where it would read as more
+ * than text: as a box straight after the aliases (`[x]`), which resolves
+ * a thread, or ends the aside it would carry on; and, within three spaces
+ * of its start, as a heading, a rule or a heading's underline, a fence, raw
+ * HTML, a link's definition, another aside, or one of reader's own blocks
+ * (a field, a note, a definition, a vote, a `:::` block). A list and a
+ * quote are left to be one.
+ */
+export function escapeAsideLine(line) {
+  const box = /^([ \t]*)(\[[ xX]\](?=\s|$))/.exec(line);
+  if (box) return `${box[1]}\\${line.slice(box[1].length)}`;
+  const m = /^( {0,3})(.*)$/.exec(line);
+  const [, indent, rest] = m;
+  if (/^(?:[-*_=][ \t]*)+$/.test(rest) && (/^=+[ \t]*$/.test(rest) || /^-+[ \t]*$/.test(rest) || (rest.match(/[-*_]/g) ?? []).length >= 3)) {
+    return indent + rest.replace(/[-*_=]/g, '\\$&');
+  }
+  if (/^(?:#{1,6}(?:[ \t]|$)|`{3,}|~{3,}|<|\[[^\]]*\]:|~~?(?!~)[^\s~[]*(?:[ \t[]|$)|!|@[ \t]|:::|\+\+\+|\+1\b|(?:Q|A|Good|Bad|Try)(?:[ \t]*\([^)]*\))?:)/.test(rest)) {
+    return `${indent}\\${rest}`;
+  }
+  return line;
+}
+
+/** The words an aside chooses, as written in its brackets: `the lazy dog`, `a\]b`, `x#2#1`. */
+function wordsOf(words, nth) {
+  const w = String(words);
+  if (!w.trim() || /\n/.test(w)) throw new TypeError(`An aside's words are on one line: ${JSON.stringify(words)}`);
+  if (nth != null && !(Number.isInteger(nth) && nth >= 1)) throw new TypeError(`nth counts from 1: ${nth}`);
+  const written = w.replace(/[\\\]]/g, '\\$&');
+  // `the#2` is the second `the`, so words that end that way say which.
+  return nth > 1 || /#\d+$/.test(w) ? `${written}#${nth ?? 1}` : written;
+}
+
+/**
+ * Writes an aside into `src`, under its `line`, and returns the file.
+ *
+ * @param {string} src the file, as written
+ * @param {object} aside
+ * @param {number} aside.line the line it's about, 0-based in the file, as
+ *   `data-line` counts; for a reply, that line or the aside it answers
+ * @param {string} [aside.alias] its reviewer, declared in the front matter;
+ *   none for the writer's own
+ * @param {string[]} [aside.topics] the topics it's about, declared too
+ * @param {string} [aside.words] words in the line it chooses, `~à[words]`
+ * @param {number} [aside.nth] which of them, when they're in it more than once
+ * @param {string} [aside.style] how to mark them: one of STYLES (features/mark.js)
+ * @param {boolean} [aside.reply] a reply in the thread under the line, `~~à`:
+ *   the last thread, or the one that aside opens
+ * @param {string} aside.text what it says, markdown; a blank line starts a paragraph
+ *
+ * Every other line of the file is left as it is. It throws when the line
+ * isn't one that's drawn (the front matter, a comment, fenced code, a blank
+ * or an aside's own), when an alias or a topic isn't declared, when a
+ * reply has no thread to go in, and when it would carry on the aside or
+ * reply above it, the same voice's, rather than be one of its own: lines
+ * in a row with the same mark are one aside.
+ */
+export function writeAside(src, { line, alias = '', topics = [], words, nth, style, reply = false, text } = {}) {
+  const { lines, eol } = linesOf(src);
+  if (!Number.isInteger(line) || line < 0 || line >= lines.length) throw new RangeError(`No line ${line}: the file has ${lines.length}`);
+
+  // Who it's from and about, as the key declares them.
+  const key = keyOf(lines);
+  const declared = (c, kind) => key.get(c)?.kind === kind;
+  if (alias && ([...alias].length !== 1 || !declared(alias, 'reviewer'))) throw new TypeError(`Not a reviewer the front matter declares: ${JSON.stringify(alias)}`);
+  for (const t of topics) if ([...t].length !== 1 || !declared(t, 'topic')) throw new TypeError(`Not a topic the front matter declares: ${JSON.stringify(t)}`);
+  const run = `${alias}${[...new Set(topics)].join('')}`;
+  if (style != null && !STYLES.includes(style)) throw new TypeError(`Not a way to mark words: ${JSON.stringify(style)}, but one of ${STYLES.join(', ')}`);
+  if (style != null && words == null) throw new TypeError('A style marks words: give `words` too');
+  if (reply && (words != null || nth != null)) throw new TypeError("A reply is about its thread, not a line's words");
+
+  // What it says, a line at a time, as the parser will read it back.
+  const said = String(text ?? '').replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, '').replace(/\s+$/, '').split('\n');
+  said[0] = said[0].trimStart();
+  if (!said[0]) throw new TypeError('An aside says something: `text` is empty');
+
+  // Where it goes: straight under the line, after the threads there.
+  const { out, hidden, fenced: code } = readable(lines);
+  const { asides } = preprocess(out.join('\n'), key);
+  const starting = new Map(asides.map((a) => [a.line, a]));
+  const ownLine = new Set(asides.flatMap((a) => [...a.lines, ...(a.replies ?? []).flatMap((r) => r.lines)]));
+  let threads = [];
+  if (reply && starting.has(line)) {
+    threads = [starting.get(line)];
+  } else {
+    const why = hidden.has(line) ? 'in the front matter or a comment' : code.has(line) ? 'fenced code' : ownLine.has(line) ? "an aside's own" : !lines[line].trim() ? 'blank' : null;
+    if (why) throw new RangeError(`Line ${line} is ${why}, not a line an aside is about`);
+    for (let k = line + 1; starting.has(k); k = endOf(starting.get(k)) + 1) threads.push(starting.get(k));
+  }
+  const thread = threads.at(-1);
+  if (reply && !thread) throw new RangeError(`Line ${line} has no thread to reply in`);
+  const at = thread ? endOf(thread) + 1 : line + 1;
+
+  // It would carry on the one above it, the same voice's.
+  if (thread) {
+    const last = reply ? thread.replies?.at(-1) : thread.replies?.length ? null : thread;
+    const above = last && (reply ? REPLY_RUN : ASIDE_RUN).exec(lines[last.line])?.[1];
+    if (last && above === run && (reply || words == null)) {
+      throw new RangeError(`It would carry on the ${reply ? 'reply' : 'aside'} on line ${last.line}, from the same voice: write it there instead`);
+    }
+  }
+
+  // Its lines, each with its mark, indented as the line it's about is.
+  const indent = /^[ \t]*/.exec(lines[threads[0]?.line ?? line])[0];
+  const mark = `${indent}${reply ? '~~' : '~'}${run}`;
+  const head = `${mark}${words != null ? `[${wordsOf(words, nth)}]${style ? `{${style}}` : ''}` : ''}`;
+  const written = said.map((l, n) => {
+    if (!l.trim()) return mark;
+    return `${n ? mark : head} ${escapeAsideLine(l)}`;
+  });
+  lines.splice(at, 0, ...written);
+  return lines.join(eol);
+}
