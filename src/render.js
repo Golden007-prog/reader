@@ -17,6 +17,7 @@ import { accentCss } from './accent.js';
 import { FEATURES, checkRequires } from '../features/index.js';
 import { page as pageRule } from './page.js';
 import { headingIds, anchors } from './anchors.js';
+import { lineOfEach } from '../features/source.js';
 
 // Whether to mark each block with its line: the core's, as no feature reads it.
 const LINES = Symbol('lines');
@@ -172,22 +173,21 @@ const MARKDOWN_LEAVES = new Set(['text', 'code_inline', 'image', 'softbreak', 'h
 function lineSpans(inline, lineOf, Token) {
   const children = inline.children;
   if (!inline.map || !children?.length) return;
+  const lines = lineOfEach(inline);
+  if (!lines || !inline.content.includes('\n')) return;
   const isBreak = (c) => c.type === 'softbreak' || c.type === 'hardbreak';
-  const crossed = codeLines(inline);
-  const lines = inline.content.split('\n').length - 1;
-  if (lines < 1 || !crossed || children.filter(isBreak).length + [...crossed.values()].reduce((a, b) => a + b, 0) !== lines) return;
   const out = [];
-  let k = 0;
   let open = null;
   let depth = 0;
   const close = () => {
     if (open != null) out.push(new Token('source_line_close', 'span', -1));
     open = null;
   };
-  for (const c of children) {
+  children.forEach((c, i) => {
+    // A code span over lines is with the line it began on: what's after it, on the line it ends on.
+    const k = lines[i];
     if (isBreak(c)) {
       if (!depth) close();
-      k++;
     } else if (!depth && open !== k && !c.nesting && !MARKDOWN_LEAVES.has(c.type)) {
       // A feature's own, opening the line: it marks its own line, if it would.
     } else if (!depth && open !== k) {
@@ -199,39 +199,9 @@ function lineSpans(inline, lineOf, Token) {
     }
     out.push(c);
     depth = Math.max(0, depth + c.nesting);
-    // A code span over lines is with the line it began on.
-    k += crossed.get(c) ?? 0;
-  }
+  });
   close();
   inline.children = out;
-}
-
-/**
- * The code spans in `inline` that go over lines, each to how many lines
- * it goes on to, as its text has them as spaces: found in its source, in
- * order, from each break's line on. Or null when one can't be found.
- */
-function codeLines(inline) {
-  const src = inline.content;
-  const crossed = new Map();
-  let pos = 0;
-  for (const c of inline.children) {
-    if (c.type === 'softbreak' || c.type === 'hardbreak') {
-      const n = src.indexOf('\n', pos);
-      if (n < 0) return null;
-      pos = n + 1;
-    }
-    if (c.type !== 'code_inline') continue;
-    const run = new RegExp(`(?<!\`)${c.markup}(?!\`)`, 'g');
-    run.lastIndex = pos;
-    const start = run.exec(src);
-    const end = start && run.exec(src);
-    if (!end) return null;
-    const n = src.slice(start.index, end.index).split('\n').length - 1;
-    if (n) crossed.set(c, n);
-    pos = run.lastIndex;
-  }
-  return crossed;
 }
 
 const FIGURE = /<p((?: data-line="\d+")?)>(<img src="[^"]*" alt="([^"]*)"(?: title="([^"]*)")?(?: style="[^"]*")?>)<\/p>/g;

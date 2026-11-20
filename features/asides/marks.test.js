@@ -51,6 +51,13 @@ test('words in the line it\'s under come first, then the rest of the paragraph',
   assert.match(body, /one fox <span class="mk mk-circle"[^>]*>here<\/span>/);
 });
 
+test('a code span over two lines counts as both, so the words are found in the line it\'s under', () => {
+  const { body } = render(`${KEY}The dog has \`a code\nspan\` over two lines.\nAnother dog is here.\n~a[dog] Which dog?\n`);
+  assert.match(body, /Another <span class="mk mk-circle"[^>]*>dog<\/span> is here/);
+  assert.match(body, /The dog has/, 'not the first');
+  assert.match(render(`${KEY}The dog has \`a code\nspan\` over two lines.\nAnother dog is here.\n~a[dog] Which dog?\n`, { lines: true }).body, /<span data-line="\d+">Another <span class="mk mk-circle"[^>]*>dog<\/span>/, 'and in its line\'s span');
+});
+
 test('after a blank, the paragraph before', () => {
   const { body } = render(`${KEY}one fox here\nanother fox there\n\n~a[fox#2] the second in it\n`);
   assert.match(body, /another <span class="mk mk-circle"[^>]*>fox<\/span>/);

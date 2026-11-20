@@ -31,7 +31,7 @@ import { lastBlockBefore } from '../rows.js';
 import { markSpan } from '../mark.js';
 import { ownClass } from './key.js';
 import { ASIDES } from './preprocess.js';
-import { escapeHtml, textToken } from '../source.js';
+import { escapeHtml, lineOfEach, textToken } from '../source.js';
 
 // What this feature keeps across a deck's slides, on `env.shared`, under a key
 // no other feature can name (gh-282).
@@ -77,7 +77,7 @@ function choose(state, asides) {
     if (inline?.type !== 'inline' || !inline.children) continue;
 
     const { text, nth } = aside.select;
-    const all = occurrences(inline.children, text);
+    const all = occurrences(inline, text);
     const line = aside.within ? aside.anchor - 1 - inline.map[0] : null;
     const here = all.filter((o) => o.line === line);
     const o = (here.length ? here : all)[nth - 1];
@@ -131,20 +131,22 @@ function split(state, content, from, to, cuts) {
 
 /**
  * Where `words` are in an inline token's children, in order, each with the
- * line of the paragraph it's on: `{ span, line }` for a mark of just those
- * words, `{ child, start, end, line }` for them in a text token. Only whole
- * words count, and curly quotes are as good as straight.
+ * line of the paragraph it's on, as `lineOfEach` counts them, or null when
+ * they can't be counted: `{ span, line }` for a mark of just those words,
+ * `{ child, start, end, line }` for them in a text token. Only whole words
+ * count, and curly quotes are as good as straight.
  */
-function occurrences(children, words) {
+function occurrences(inline, words) {
+  const children = inline.children;
+  const lines = lineOfEach(inline);
   const want = straight(words);
   if (!want.trim()) return [];
   const edge = /[\p{L}\p{N}]/u;
   const out = [];
-  let line = 0;
   let inside = -1;
   for (let i = 0; i < children.length; i++) {
     const c = children[i];
-    if (c.type === 'softbreak' || c.type === 'hardbreak') line++;
+    const line = lines?.[i] ?? null;
     if (i <= inside) continue;
     if (c.nesting === 1 && c.meta?.mark) {
       const close = closeOf(children, i);

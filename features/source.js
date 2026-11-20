@@ -373,6 +373,41 @@ export function eachText(inline, fn) {
   inline.children = out;
 }
 
+/**
+ * The line each of `inline`'s children starts on, counted from the inline's
+ * first, 0-based: one more after each break, and as many more after a code
+ * span as the lines it goes over, as its text has them as spaces (gh-316).
+ * Null when its lines can't be counted: a code span that can't be found in
+ * its source, or a count that doesn't come to the lines it has. Marks
+ * (`asides/marks.js`) and each line's span (`src/render.js`) both read it,
+ * so they agree on which line a word is in.
+ */
+export function lineOfEach(inline) {
+  const src = inline.content ?? '';
+  const children = inline.children ?? [];
+  const out = [];
+  let line = 0;
+  let pos = 0;
+  for (const c of children) {
+    out.push(line);
+    if (c.type === 'softbreak' || c.type === 'hardbreak') {
+      const n = src.indexOf('\n', pos);
+      if (n < 0) return null;
+      pos = n + 1;
+      line++;
+    }
+    if (c.type !== 'code_inline') continue;
+    const run = new RegExp(`(?<!\`)${c.markup}(?!\`)`, 'g');
+    run.lastIndex = pos;
+    const start = run.exec(src);
+    const end = start && run.exec(src);
+    if (!end) return null;
+    line += src.slice(start.index, end.index).split('\n').length - 1;
+    pos = run.lastIndex;
+  }
+  return line === src.split('\n').length - 1 ? out : null;
+}
+
 /** `s` with what a regex reads as syntax escaped, to match as written. */
 export const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
