@@ -7,3 +7,4 @@
 export { render, makeRenderer, titleOf } from '../src/render.js';
 export { pages, slides, isDeck, isSlides } from '../src/slides.js';
 export { FEATURES } from '../features/index.js';
+export { ready } from './ready.js';

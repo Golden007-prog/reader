@@ -12,7 +12,10 @@
  * puts in, every stylesheet and icon of features/ and src/, and the names
  * in each of their folders.
  *
- *   dist/reader.js      the renderer, a module: render, pages, slides, ...
+ *   dist/reader.js      the renderer, a module: render, pages, slides, ...,
+ *                       with highlight.js's common languages
+ *   dist/highlight/...  its other languages, each loaded as a page needs
+ *                       it: `await ready(src)` before `render(src)`
  *   dist/preview.js     the preview frame's scripts, in preview.html's order
  *   dist/preview.css    the frame's stylesheet
  *   dist/features/...   what the frame loads when it needs it (mermaid,
@@ -22,12 +25,18 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
+import hljs from 'highlight.js';
 import { FEATURES } from '../features/index.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const SHIMS = Object.fromEntries(['fs', 'url', 'path'].map((m) => [m, fileURLToPath(new URL(`./shims/${m}.js`, import.meta.url))]));
+const SHIMS = Object.fromEntries(['fs', 'url', 'path', 'highlight'].map((m) => [m, fileURLToPath(new URL(`./shims/${m}.js`, import.meta.url))]));
+const require = createRequire(import.meta.url);
+// The languages highlight.js/lib/common registers, as it names them: in Node
+// it shares one highlight.js with every language, so it can't be asked.
+const COMMON = new Set([...fs.readFileSync(require.resolve('highlight.js/lib/common'), 'utf8').matchAll(/registerLanguage\('([^']+)'/g)].map((m) => m[1]));
 
 // What a module of reader's may read of its own, put in the bundle as text.
 const TEXT = /\.(?:css|svg)$/;
@@ -58,14 +67,52 @@ export function ownFiles() {
   return { FILES, DIRS };
 }
 
-/** The esbuild plugin that lets reader's modules run in a browser as they are. */
+/** The name a language is registered by, from any of its names. */
+const keyOf = (name) => hljs.listLanguages().find((l) => hljs.getLanguage(l) === hljs.getLanguage(name));
+
+/** The languages a definition embeds, by the names it gives them. */
+function embeds(def, seen = new Set()) {
+  if (!def || typeof def !== 'object' || seen.has(def)) return [];
+  seen.add(def);
+  const own = [def.subLanguage ?? []].flat().filter((n) => typeof n === 'string');
+  return [...new Set([...own, ...Object.values(def).flatMap((v) => embeds(v, seen))])];
+}
+
+/**
+ * highlight.js's languages that `highlight.js/lib/common` doesn't carry:
+ * each by every name a fence may give it (`NAMES`), the languages it
+ * embeds (`NEEDS`), and its file, loaded with `import()` (`LOAD`), which
+ * a build that splits makes a chunk of its own.
+ */
+function otherLanguages() {
+  const names = {};
+  const needs = {};
+  const load = [];
+  for (const name of hljs.listLanguages().filter((n) => !COMMON.has(n)).sort()) {
+    const def = hljs.getLanguage(name);
+    for (const alias of [name, ...[def.aliases ?? []].flat()]) names[alias.toLowerCase()] ??= name;
+    const embedded = embeds(def).map(keyOf).filter((n) => n && n !== name);
+    if (embedded.length) needs[name] = embedded;
+    load.push(`  ${JSON.stringify(name)}: () => import(${JSON.stringify(require.resolve(`highlight.js/lib/languages/${name}`))}),`);
+  }
+  return `export const NAMES = ${JSON.stringify(names)};\nexport const NEEDS = ${JSON.stringify(needs)};\nexport const LOAD = {\n${load.join('\n')}\n};\n`;
+}
+
+/**
+ * The esbuild plugin that lets reader's modules run in a browser as they
+ * are. highlight.js comes with its common languages, and the rest each in
+ * a chunk of its own when the build splits (`splitting: true`), or in the
+ * bundle when it doesn't.
+ */
 export function readerPlugin() {
   return {
     name: 'reader',
     setup(build) {
       build.onResolve({ filter: /^(?:node:)?(?:fs|url|path)$/ }, (a) => ({ path: SHIMS[a.path.replace(/^node:/, '')] }));
-      build.onResolve({ filter: /^reader:files$/ }, () => ({ path: 'files', namespace: 'reader' }));
-      build.onLoad({ filter: /.*/, namespace: 'reader' }, () => {
+      build.onResolve({ filter: /^highlight\.js$/ }, () => ({ path: SHIMS.highlight }));
+      build.onResolve({ filter: /^reader:(?:files|highlight)$/ }, (a) => ({ path: a.path.slice('reader:'.length), namespace: 'reader' }));
+      build.onLoad({ filter: /^highlight$/, namespace: 'reader' }, () => ({ contents: otherLanguages(), loader: 'js', resolveDir: ROOT }));
+      build.onLoad({ filter: /^files$/, namespace: 'reader' }, () => {
         const { FILES, DIRS } = ownFiles();
         return { contents: `export const FILES = ${JSON.stringify(FILES)};\nexport const DIRS = ${JSON.stringify(DIRS)};\n`, loader: 'js' };
       });
@@ -103,9 +150,14 @@ const lazyScripts = () => FEATURES.flatMap((f) => [f.lazy ?? []].flat()).map((fi
  */
 export async function bundle({ outdir = path.join(ROOT, 'dist'), minify = false } = {}) {
   fs.mkdirSync(outdir, { recursive: true });
-  await esbuild.build({
-    entryPoints: [fileURLToPath(new URL('./entry.js', import.meta.url))],
-    outfile: path.join(outdir, 'reader.js'),
+  // A chunk's name has its hash, so the last build's would stay beside it.
+  fs.rmSync(path.join(outdir, 'highlight'), { recursive: true, force: true });
+  const { metafile } = await esbuild.build({
+    entryPoints: { reader: fileURLToPath(new URL('./entry.js', import.meta.url)) },
+    outdir,
+    chunkNames: 'highlight/[name]-[hash]',
+    splitting: true,
+    metafile: true,
     bundle: true,
     format: 'esm',
     platform: 'browser',
@@ -115,7 +167,7 @@ export async function bundle({ outdir = path.join(ROOT, 'dist'), minify = false 
     logLevel: 'warning',
     plugins: [readerPlugin()],
   });
-  const written = ['reader.js'];
+  const written = Object.keys(metafile.outputs).filter((f) => f.endsWith('.js')).map((f) => path.relative(outdir, f).split(path.sep).join('/')).sort((a, b) => (a === 'reader.js' ? -1 : b === 'reader.js' ? 1 : a.localeCompare(b)));
   // The frame's scripts share its page, as its <script>s do, so they're
   // joined as they are, each named.
   const scripts = previewScripts().map(([address, file]) => `// ${address}\n${fs.readFileSync(file, 'utf8').replace(/\n*$/, '\n')}`);

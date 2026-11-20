@@ -44,8 +44,9 @@ const pagesOfDocs = fs.readdirSync(DOCS).filter((f) => f.endsWith('.md')).sort()
 test('docs has pages to draw', () => assert.ok(pagesOfDocs.length > 10));
 
 for (const name of pagesOfDocs) {
-  test(`docs/${name} is drawn the same in Node and from the bundle`, () => {
+  test(`docs/${name} is drawn the same in Node and from the bundle`, async () => {
     const src = fs.readFileSync(new URL(name, DOCS), 'utf8');
+    await browser.ready(src);
     const read = (rel) => fs.readFileSync(new URL(rel, DOCS), 'utf8');
     for (const options of [{ file: name, read, now: 0 }, { file: name, read, now: 0, lines: true }, { file: name, read, now: 0, for: 'export' }]) {
       const a = node.render(src, options);
@@ -58,3 +59,34 @@ for (const name of pagesOfDocs) {
     if (node.isDeck(src)) assert.deepEqual(browser.slides(src, { file: name, read, now: 0 }), node.slides(src, { file: name, read, now: 0 }));
   });
 }
+
+// highlight.js's other languages are chunks of their own, loaded by `ready`.
+const UNCOMMON = [
+  'Haskell, and Elixir by its alias, in a list and a quote:',
+  '',
+  '```haskell',
+  'main = putStrLn "hello"',
+  '```',
+  '',
+  '- ```ex {numbers}',
+  '  IO.puts("hi")',
+  '  ```',
+  '',
+  '> ```erb',
+  '> <%= @name %>',
+  '> ```',
+  '',
+].join('\n');
+
+test('the bundle carries only highlight.js\'s common languages, and loads the rest as a page needs them', async () => {
+  assert.ok(written.some((f) => /^highlight\/haskell-\w+\.js$/.test(f)), 'haskell is a chunk of its own');
+  assert.ok(!written.some((f) => /^highlight\/javascript-/.test(f)), 'javascript is in the bundle');
+  const js = fs.readFileSync(path.join(outdir, 'reader.js'), 'utf8');
+  assert.ok(js.length < 1.5e6, `reader.js is ${js.length} bytes`);
+  const fresh = await import(`${pathToFileURL(path.join(outdir, 'reader.js')).href}?fresh`);
+  assert.match(fresh.render(UNCOMMON).body, /<code class="language-haskell">main = putStrLn/, 'plain before it loads');
+  await fresh.ready(UNCOMMON);
+  assert.equal(fresh.render(UNCOMMON).body, node.render(UNCOMMON).body);
+  assert.match(fresh.render(UNCOMMON).body, /class="hljs language-erb"><span class="language-xml">[^]*<span class="language-ruby">/, 'erb, with the ruby it embeds');
+  await node.ready(UNCOMMON);
+});
