@@ -10,3 +10,4 @@ shots/
 .agents/
 .meetings/
 contributing/config.local.json
+dist/
