@@ -14,6 +14,7 @@ const API = {
   'reader/render': ['FEATURES', 'makeRenderer', 'render', 'titleOf'],
   'reader/export': ['exportHtml'],
   'reader/asides': ['declareReviewer', 'readAsides', 'writeAside'],
+  'reader/build': ['bundle', 'readerPlugin'],
 };
 
 test('package.json exports the public API, and only it', () => {
@@ -30,7 +31,7 @@ for (const [name, names] of Object.entries(API)) {
 }
 
 test('a path outside the exports can\'t be imported', async () => {
-  for (const name of ['reader', 'reader/src/render.js', 'reader/features/asides/write.js', 'reader/api/render.js', 'reader/features/asides/api.js', 'reader/package.json']) {
+  for (const name of ['reader', 'reader/src/render.js', 'reader/features/asides/write.js', 'reader/api/render.js', 'reader/features/asides/api.js', 'reader/build/index.js', 'reader/package.json']) {
     await assert.rejects(import(name), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, name);
   }
 });
