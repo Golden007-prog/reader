@@ -3,6 +3,11 @@
   "version": "0.0.5",
   "description": "A local two-pane reader/editor for a directory of markdown: rendered on the left, editable on the right, with asides set in a column of their own.",
   "type": "module",
+  "exports": {
+    "./render": "./api/render.js",
+    "./export": "./api/export.js",
+    "./asides": "./features/asides/api.js"
+  },
   "bin": {
     "reader": "./bin/reader.js"
   },
