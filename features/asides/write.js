@@ -117,6 +117,17 @@ function readable(lines) {
   return { out, hidden, fenced: fencedLines };
 }
 
+/**
+ * The asides in `src`, a file as written, as the parser reads them
+ * (preprocess.js), each line counted in the file: its `line` and `lines`,
+ * its `text`, who it's `by` and what it's about, its `select`ed words, its
+ * `box` and its `replies`.
+ */
+export function readAsides(src) {
+  const { lines } = linesOf(src);
+  return preprocess(readable(lines).out.join('\n'), keyOf(lines)).asides;
+}
+
 /** The last line of a thread: its aside's, or its last reply's. */
 const endOf = (a) => Math.max(...a.lines, ...(a.replies ?? []).flatMap((r) => r.lines));
 
