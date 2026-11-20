@@ -7,8 +7,10 @@
 //   node branch.mjs merge <N> [--date <YYYY-MM-DD>] [--trailer "Co-Authored-By: Name <email>"]...
 //       issue/gh-N into the review branch, --no-ff, as "Merge issue/gh-N: <title>",
 //       "Closes gh-N", any trailers given, and the sign-off; then its worktree goes,
-//       the node_modules link first
+//       the node_modules link first; if it had a node_modules of its own, as an
+//       npm install there makes, the review worktree gets an npm install too
 // Without --date, the review branch is the only review/ branch there is.
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -67,9 +69,14 @@ function lend(to, ...from) {
   fs.symlinkSync(there, own, 'dir');
   console.log(`linked ${tilde(there)} in`);
 }
+// Whether the link was there to take away, or the worktree had a node_modules
+// of its own, which an npm install there makes of the link: what it installed,
+// the review worktree hasn't.
 function unlend(wt) {
   const own = path.join(wt, MODULES);
-  if (fs.lstatSync(own, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(own);
+  const st = fs.lstatSync(own, { throwIfNoEntry: false });
+  if (st?.isSymbolicLink()) fs.unlinkSync(own);
+  return Boolean(st && !st.isSymbolicLink());
 }
 
 if (cmd === 'review') {
@@ -94,7 +101,7 @@ if (cmd === 'review') {
   const at = worktrees(main);
   const into = at[rb];
   if (!into) fail(`${rb} isn't checked out anywhere: branch.mjs review gives it its worktree`);
-  if (at[ib]) unlend(at[ib]);
+  const installed = at[ib] ? unlend(at[ib]) : false;
   for (const wt of [into, at[ib]].filter(Boolean)) {
     const d = dirt(wt);
     if (d) fail(`${tilde(wt)} has changes not committed:\n${d}`);
@@ -117,6 +124,14 @@ if (cmd === 'review') {
   if (at[ib]) {
     git(main, 'worktree', 'remove', at[ib]);
     console.log(`removed ${tilde(at[ib])}; ${ib} stays`);
+  }
+  if (installed) {
+    console.log(`${ib} had a node_modules of its own, not the link, so an npm install there changed it: npm install in ${tilde(into)}`);
+    try {
+      execFileSync('npm', ['install'], { cwd: into, stdio: 'inherit', shell: process.platform === 'win32' });
+    } catch (e) {
+      fail(`npm install in ${tilde(into)} failed: ${e.message}\nThe merge is in; run it there yourself.`);
+    }
   }
 } else {
   fail(USAGE, 2);
