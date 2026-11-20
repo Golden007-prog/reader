@@ -48,6 +48,7 @@ it will start reader again, which is what lets the page watch for it.
 | `src/export-cli.js`, `src/browser.js` | `reader export`, and the headless browser it draws with |
 | `src/export.js` | a document as one HTML file, to keep, send or print: its stylesheet and images inside it, a deck as its pages |
 | `scripts/dev.js`, `src/dev.js`, `static/app/dev.js` | `npm run dev`: reader started again as its code changes; which start of the server this is, and the app's own files' fingerprint (`/api/dev`); and the page noticing, and drawing the preview again or loading the whole page |
+| `scripts/build.js`, `build/` | `npm run build`: the renderer in a browser, `dist/reader.js`, with the preview frame's scripts, `dist/preview.js`. The build gives each module its own `import.meta.url` and stands in for `node:fs`, `node:url` and `node:path` (`build/shims/`) with the stylesheets and icons it puts in, so no feature knows where it runs |
 | `scripts/shots.js` | `npm run shots`: screenshots of a page for a review, across browsers, sizes and themes |
 | `scripts/shots-report.js` | the `report.html` written beside a run's screenshots: every picture on one page, narrowed by pills, read from their names |
 | `action.yml` | the GitHub Action |
