@@ -17,6 +17,7 @@ It checks that the worktree is clean, main matches origin, the branch has all of
 - **Parent issues:** would this close their last child?
 - **Docs:** do they describe what shipped, with no leftover mentions of what was dropped?
 - **Unverified browsers:** say which are unticked, and whether that should hold it up.
+- **The day's checks, run again:** `node scripts/browse.mjs --day <day folder> --repo <worktree>`, outside the sandbox, for Safari, runs every steps file in the day as it says, Playwright's browsers first and Safari's together at the end, after one warning, so a check that's gone stale since it was ticked shows before the merge; output to a file, as ever, reading back its `FAIL` and `skip` lines. A failure reopens its item; a steps file it lists as not saying its try file is given one.
 
 If they ask "anything else?", answer from this, with a recommendation for each.
 
