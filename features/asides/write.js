@@ -18,10 +18,7 @@
 import { preprocess } from './preprocess.js';
 import { makeKey, readEntry } from '../key.js';
 import { STYLES } from '../mark.js';
-import { frontMatter, fenced } from '../source.js';
-
-// An HTML comment on lines of its own, which the page drops (src/page.js).
-const COMMENT_START = /^ {0,3}<!--/;
+import { frontMatter, fenced, commentLines } from '../source.js';
 
 // The start of an aside's or a reply's line, and its run of aliases.
 const ASIDE_RUN = /^[ \t]*~(?!~)([^\s~[]*)/;
@@ -98,20 +95,12 @@ function readable(lines) {
   const hidden = new Set();
   const matter = matterOf(lines);
   if (matter) for (let i = matter.start; i < matter.end; i++) hidden.add(i);
+  for (const i of commentLines(lines, matter?.end ?? 0)) hidden.add(i);
   const code = fenced();
   const fencedLines = new Set();
   for (let i = matter?.end ?? 0; i < lines.length; i++) {
-    if (code(lines[i])) {
-      fencedLines.add(i);
-      continue;
-    }
-    if (COMMENT_START.test(lines[i])) {
-      let at = lines[i].indexOf('<!--') + 4;
-      for (; i < lines.length; i++, at = 0) {
-        hidden.add(i);
-        if (lines[i].includes('-->', at)) break;
-      }
-    }
+    if (hidden.has(i)) continue;
+    if (code(lines[i])) fencedLines.add(i);
   }
   for (const i of hidden) out[i] = '';
   return { out, hidden, fenced: fencedLines };

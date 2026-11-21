@@ -456,7 +456,7 @@ export function createServer({ root, allowHosts = [], now = Date.now, dayStarts 
 
   function sendExport(res, rel, drawn) {
     if (!DOC_EXTS.has(path.extname(String(rel)).toLowerCase())) throw new PathError(`not a document: ${rel}`);
-    const { name, html } = exportHtml(content, rel, drawn);
+    const { name, html } = exportHtml(content, rel, { drawn });
     // Saved, never shown here: it carries a script of its own.
     return send(res, 200, html, TYPES['.html'], {
       ...CONTENT_SANDBOX,

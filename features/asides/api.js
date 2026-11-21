@@ -8,6 +8,12 @@
  *   let { src, alias } = declareReviewer(source, 'Maria');
  *   src = writeAside(src, { line: 41, alias, text: 'Which dog?' });
  *   readAsides(src);   // [{ line: 42, text: 'Which dog?', by: { who: { name: 'Maria', ... }, ... }, ... }]
+ *
+ * `blankComments(src)` is the source as an export carries it (gh-317): its
+ * HTML comments blanked line for line, as the page drops them, fenced code
+ * and the front matter left as written. A server that places asides by the
+ * text of their lines blanks with it, to read the lines as the page did.
  */
 
 export { declareReviewer, writeAside, readAsides } from './write.js';
+export { blankComments } from '../source.js';

@@ -23,6 +23,43 @@ import { frontMatter, fenced, withEntries } from '../static/markdown.js';
 
 export { frontMatter, fenced, withEntries };
 
+// An HTML comment on lines of its own, which the page drops (src/page.js).
+const COMMENT_START = /^ {0,3}<!--/;
+
+/**
+ * Which of `lines`, a file's, are an HTML comment on lines of its own, as
+ * the page drops them (src/page.js): after the front matter, and not in
+ * fenced code, where a comment is code. From the opening line through the
+ * one that closes it.
+ */
+export function commentLines(lines, from = frontMatter(lines)?.end ?? 0) {
+  const hidden = new Set();
+  const code = fenced();
+  for (let i = from; i < lines.length; i++) {
+    if (code(lines[i]) || !COMMENT_START.test(lines[i])) continue;
+    let at = lines[i].indexOf('<!--') + 4;
+    for (; i < lines.length; i++, at = 0) {
+      hidden.add(i);
+      if (lines[i].includes('-->', at)) break;
+    }
+  }
+  return hidden;
+}
+
+/**
+ * `src` with its HTML comments blanked, line for line, as the page drops
+ * them, so that every line keeps its number and its line ending, and a
+ * note to whoever opens the file isn't published with it. The front matter
+ * and fenced code stay as written.
+ */
+export function blankComments(src) {
+  const s = String(src);
+  const parts = s.split(/(\r\n|\n|\r)/);
+  const lines = parts.filter((_, i) => i % 2 === 0);
+  const hidden = commentLines(lines);
+  return parts.map((p, i) => (i % 2 === 0 && hidden.has(i / 2) ? '' : p)).join('');
+}
+
 /**
  * Adds `rule` to read the source's lines before markdown reads its blocks,
  * once the front matter, the comments and the asides are out

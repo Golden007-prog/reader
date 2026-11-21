@@ -11,6 +11,12 @@
  * it, when the app sends that along (`drawn`, see render.js), and is
  * otherwise left as the text it was written as, as a puzzle is; a field or
  * a checkbox shows what the file says.
+ *
+ * Unless it's asked to (gh-317): a page that a server serves, or a review
+ * copy (#68), can carry its source, its version and where its asides go,
+ * load scripts and stylesheets of its own, add to its policy, keep its
+ * lines, and leave its images as their addresses. Asked nothing, the file
+ * is exactly as it was before any of these.
  */
 
 import crypto from 'node:crypto';
@@ -20,7 +26,7 @@ import { render, titleOf } from './render.js';
 import { typeOf } from '../static/markdown.js';
 import { isDeck, pages } from './slides.js';
 import { LIGHT_COLOURS } from './columns.js';
-import { escapeHtml, escapeAttr } from '../features/source.js';
+import { escapeHtml, escapeAttr, blankComments } from '../features/source.js';
 
 const IMAGE_TYPES = {
   '.png': 'image/png',
@@ -68,14 +74,41 @@ const INK = `<script>${INK_JS}</script>\n`;
 // What the page may load and run: its own styles, images inside it or on
 // the web, and the one script above. A diagram drawn into it can't add
 // another, should one ever get past mermaid's own cleaning.
-const CSP = [
-  "default-src 'none'",
-  'img-src * data:',
-  "style-src 'unsafe-inline'",
-  `script-src 'sha256-${crypto.createHash('sha256').update(INK_JS).digest('base64')}'`,
-  "base-uri 'none'",
-  "form-action 'none'",
-].join('; ');
+const POLICY = [
+  ['default', ["'none'"]],
+  ['img', ['*', 'data:']],
+  ['style', ["'unsafe-inline'"]],
+  ['script', [`'sha256-${crypto.createHash('sha256').update(INK_JS).digest('base64')}'`]],
+  ['base-uri', ["'none'"]],
+  ['form-action', ["'none'"]],
+];
+// The directives a page may add sources to, by the names `policy` takes.
+const ADDABLE = ['script', 'style', 'connect', 'frame', 'font', 'img'];
+// A source is one word, with nothing that ends a directive or the attribute.
+const SOURCE = /^[^\s;,"'<>]+$|^'[a-z0-9+/=-]+'$/i;
+
+/**
+ * The page's policy, with the sources `add` gives each directive after its
+ * own: `{ script: ["'self'"], connect: ["'self'"] }`. A directive it doesn't
+ * have yet, `connect-src`, is added after the others.
+ */
+function policy(add = {}) {
+  for (const [name, sources] of Object.entries(add)) {
+    if (!ADDABLE.includes(name)) throw new TypeError(`A policy adds to ${ADDABLE.join(', ')}, not ${JSON.stringify(name)}`);
+    if (!Array.isArray(sources) || !sources.every((v) => typeof v === 'string' && SOURCE.test(v))) {
+      throw new TypeError(`The policy's ${name} is a list of sources, each one word: ${JSON.stringify(sources)}`);
+    }
+  }
+  const named = (n) => (n.includes('-') ? n : `${n}-src`);
+  const own = POLICY.map(([n, v]) => [n, [...v, ...(add[n] ?? [])]]);
+  const more = ADDABLE.filter((n) => add[n]?.length && !POLICY.some(([m]) => m === n)).map((n) => [n, add[n]]);
+  return [...own, ...more].map(([n, v]) => `${named(n)} ${v.join(' ')}`).join('; ');
+}
+
+const CSP = policy();
+
+// The source and what goes with it, for the page's scripts, by its id.
+const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 
 /**
  * `{ name, html, missing }` for the document at `file`: the name to save it
@@ -83,26 +116,59 @@ const CSP = [
  * there, left as links. `content` is the content directory (content.js), and `drawn`
  * what the preview frame drew of the document, if it was asked. A link to
  * one of `linked`, documents saved with this one, goes to its page.
+ *
+ * What else it's asked for (gh-317), each left out unless given:
+ *
+ * - `source`: true to carry the source, its HTML comments blanked line for
+ *   line (`blankComments`), as JSON in `<script type="application/json"
+ *   id="reader-source">`: `{ file, src, version, send }`, with `version`,
+ *   which version it is (a commit, a sent copy's id), and `send`, where its
+ *   asides go, as given.
+ * - `scripts`: `[{ src, module }]`, loaded in order once the page is in,
+ *   and `stylesheets`, `[href]`, after its own. With either, its own
+ *   stylesheet is `<style id="theme">`, which the preview's scripts draw into.
+ * - `policy`: sources added to its policy's directives, `{ script, style,
+ *   connect, frame, font, img }`, each a list: `{ script: ["'self'"] }`.
+ * - `lines`: true to draw it with its lines, each block's `data-line` and
+ *   each line's of a paragraph, as the preview has them.
+ * - `live`: true to draw it as the preview does, for the preview's scripts
+ *   to work: the legend's filters, a box's toggles.
+ * - `images`: `'linked'` to leave each image its address, for a page whose
+ *   server serves them, rather than put it in.
+ *
+ * An image is read from `content.bytes(rel)`, if the content has one, and
+ * otherwise from the disk, by `content.statFile(rel).abs`.
  */
-export function exportHtml(content, file, drawn, linked = new Set()) {
+export function exportHtml(content, file, options = {}) {
+  const { drawn, linked = new Set(), source = false, version, send, scripts = [], stylesheets = [], policy: add, lines = false, live = false, images = 'inline' } = options;
+  if (!['inline', 'linked'].includes(images)) throw new TypeError(`images is 'inline' or 'linked', not ${JSON.stringify(images)}`);
   const read = (rel) => content.read(rel).text;
   const text = content.read(file).text;
-  const out = (isDeck(text) && deck(text, { file, read, drawn })) || render(text, { file, read, drawn, for: 'export' });
+  const purpose = live ? 'preview' : 'export';
+  const out = (isDeck(text) && deck(text, { file, read, drawn, lines, for: purpose })) || render(text, { file, read, drawn, lines, for: purpose });
   const missing = [];
   const inline = (m, before, src, after) => `${before}${dataUrl(content, file, src, missing) ?? src}${after}`;
   const page = (m, before, href, after) => `${before}${pageOf(file, href, linked) ?? href}${after}`;
-  const body = out.body.replace(IMG_SRC, inline).replace(BACKDROP_URL, inline).replace(A_HREF, page);
+  let body = out.body;
+  if (images === 'inline') body = body.replace(IMG_SRC, inline).replace(BACKDROP_URL, inline);
+  body = body.replace(A_HREF, page);
+  const runs = scripts.length || stylesheets.length;
+  const head = [
+    ...stylesheets.map((href) => `<link rel="stylesheet" href="${escapeAttr(href)}">`),
+    ...(source ? [`<script type="application/json" id="reader-source">${json({ file, src: blankComments(text), version, send })}</script>`] : []),
+    ...scripts.map(({ src, module }) => `<script ${module ? 'type="module"' : 'defer'} src="${escapeAttr(src)}"></script>`),
+  ].map((l) => `${l}\n`).join('');
   const html = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="${CSP}">
+<meta http-equiv="Content-Security-Policy" content="${add ? escapeAttr(policy(add)) : CSP}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(out.title)}</title>
-<style>
+<style${runs ? ' id="theme"' : ''}>
 ${out.css.replace(/<\/(?=style)/gi, '<\\/')}
 </style>
-</head>
+${head}</head>
 <body>
 ${body}
 ${body.includes('class="gm-bg"') ? INK : ''}</body>
@@ -126,8 +192,8 @@ function orientation(meta) {
  * A deck as one page: `{ css, body, title }`, as render() gives a document,
  * of each of its pages in turn; or null, when it has none.
  */
-function deck(text, { file, read, drawn }) {
-  const { css, meta, pages: list } = pages(text, { file, read, drawn, lines: false, for: 'export' });
+function deck(text, { file, read, drawn, lines = false, for: purpose = 'export' }) {
+  const { css, meta, pages: list } = pages(text, { file, read, drawn, lines, for: purpose });
   if (!list.length) return null;
   return {
     css: `${css}${PAGES_CSS}@page numbered { size: ${orientation(meta)}; }\n`,
@@ -168,8 +234,8 @@ function dataUrl(content, file, src, missing) {
     rel = path.posix.normalize(path.posix.join(path.posix.dirname(file), decodeURIComponent(ref.replace(/[?#].*$/, ''))));
     const type = IMAGE_TYPES[path.extname(rel).toLowerCase()];
     if (!type) return null;
-    const { abs } = content.statFile(rel);
-    return escapeAttr(`data:${type};base64,${fs.readFileSync(abs).toString('base64')}`);
+    const bytes = content.bytes ? content.bytes(rel) : fs.readFileSync(content.statFile(rel).abs);
+    return escapeAttr(`data:${type};base64,${Buffer.from(bytes).toString('base64')}`);
   } catch {
     if (rel && !missing.includes(rel)) missing.push(rel);
     return null;
