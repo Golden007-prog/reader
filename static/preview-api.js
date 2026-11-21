@@ -86,6 +86,19 @@
  *     one of the app's origins, which the server names in the frame's
  *     `<meta name="app">` as its `frame-ancestors` does. What the frame
  *     sends goes to `'*'`: its policy lets nothing but the app frame it.
+ *     On a page of its own, one from the page itself, at its own origin,
+ *     as a script of the page's posts `render` to draw it again.
+ *
+ *   Preview.alone
+ *     Whether the page is on its own, with no app around it (gh-317): a
+ *     page that names no app in a `<meta name="app">`, as a served export
+ *     or a hosted page (gh-204) doesn't. Then nothing goes up, a link is
+ *     followed as a link, and the browser's keys are the browser's.
+ *
+ *   Preview.up(message)
+ *     Sends `message` to the app; on a page of its own, sends it to the
+ *     window as `preview:up` instead, its `detail` the message, for a
+ *     script of the page's to hear.
  *
  *   Preview.deck
  *     Whether a slide is showing, when clicks and keys drive the deck.
@@ -123,6 +136,11 @@
  */
 (() => {
   const APP = (document.querySelector('meta[name="app"]')?.content ?? '').split(/\s+/).filter(Boolean);
+  const ALONE = APP.length === 0;
+  const up = (message) => {
+    if (ALONE) window.dispatchEvent(new CustomEvent('preview:up', { detail: message }));
+    else window.parent.postMessage(message, '*');
+  };
   const hooks = [];
   const pending = new Set();
   // The edits asked for in this turn, under their options, in the order asked.
@@ -133,7 +151,7 @@
     const sending = held;
     held = null;
     for (const { edits, opts } of joined([...sending?.values() ?? []])) {
-      window.parent.postMessage({ type: 'edit', edits: edits.map(rebase), ...opts }, '*');
+      up({ type: 'edit', edits: edits.map(rebase), ...opts });
     }
   };
   // The lines written since the page was drawn, as each was last written.
@@ -260,7 +278,9 @@
       // The same again is still heard.
       heard.textContent = heard.textContent === text ? `${text}\u00a0` : text;
     },
-    fromApp: (e) => e.source === window.parent && APP.includes(e.origin),
+    fromApp: (e) => (ALONE ? e.source === window && e.origin === window.location.origin : e.source === window.parent && APP.includes(e.origin)),
+    alone: ALONE,
+    up,
     deck: false,
     address: {},
     // Minutes after midnight that the day starts, as the server's
@@ -279,7 +299,7 @@
     },
     setAddress(params) {
       this.address = { ...params };
-      window.parent.postMessage({ type: 'address', params: this.address }, '*');
+      up({ type: 'address', params: this.address });
       window.dispatchEvent(new Event('preview:address'));
     },
     get workable() {

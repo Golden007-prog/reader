@@ -13,7 +13,7 @@ import path from 'node:path';
 const API = {
   'reader/render': ['FEATURES', 'makeRenderer', 'render', 'titleOf'],
   'reader/export': ['exportHtml'],
-  'reader/asides': ['declareReviewer', 'readAsides', 'writeAside'],
+  'reader/asides': ['blankComments', 'declareReviewer', 'readAsides', 'writeAside'],
   'reader/build': ['bundle', 'readerPlugin'],
 };
 
@@ -39,7 +39,8 @@ test('a path outside the exports can\'t be imported', async () => {
 test('the API draws a page, exports it, and writes an aside that reads back', async () => {
   const { render, titleOf } = await import('reader/render');
   const { exportHtml } = await import('reader/export');
-  const { declareReviewer, writeAside, readAsides } = await import('reader/asides');
+  const { declareReviewer, writeAside, readAsides, blankComments } = await import('reader/asides');
+  assert.equal(blankComments('Said.\n<!-- unsaid -->\nSaid.\n'), 'Said.\n\nSaid.\n');
 
   const declared = declareReviewer('# A post\n\nThe lazy dog.\n', 'Maria');
   const src = writeAside(declared.src, { line: declared.src.split('\n').indexOf('The lazy dog.'), alias: declared.alias, words: 'lazy', text: 'Which dog?' });

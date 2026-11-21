@@ -66,7 +66,7 @@
     document.dispatchEvent(new Event('preview:current'));
     if (underWay !== awake) {
       awake = underWay;
-      window.parent.postMessage({ type: 'awake', on: awake }, '*');
+      Preview.up({ type: 'awake', on: awake });
     }
   }
 
