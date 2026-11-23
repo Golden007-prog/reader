@@ -88,6 +88,17 @@ test('declareReviewer skips a character any alias uses, a topic\'s too', () => {
   assert.equal(added(src, out).at, 3, 'after the last reviewer');
 });
 
+test('declareReviewer gives the alias asked for, unless the file uses it', () => {
+  const src = '---\ntopic à: Accents\nreviewer t: Theo\n---\n\nText.\n';
+  assert.equal(declareReviewer(src, 'Maria', { alias: 'é' }).alias, 'é', 'free: used');
+  assert.equal(declareReviewer(src, 'Maria', { alias: 'à' }).alias, 'á', "a topic's: the next free one");
+  assert.equal(declareReviewer(src, 'Maria', { alias: 't' }).alias, 'á', "Theo's: the next free one");
+  assert.equal(declareReviewer(src, 'Theo', { alias: 'é' }).alias, 't', 'there already: the one they have');
+  const { src: out } = declareReviewer(src, 'Maria', { alias: '茶' });
+  assert.deepEqual(added(src, out).lines, ['reviewer 茶: Maria']);
+  for (const bad of ['', 'ab', ' ', '~', ':', '😀', 7]) assert.throws(() => declareReviewer(src, 'Maria', { alias: bad }), TypeError, JSON.stringify(bad));
+});
+
 test('declareReviewer makes front matter when there is none, and puts a colour after the name', () => {
   const { src, alias: a } = declareReviewer('Text.\n', 'Maria', { color: 'teal' });
   assert.equal(src, '-----\nreviewer à: Maria, teal\n-----\n\nText.\n');

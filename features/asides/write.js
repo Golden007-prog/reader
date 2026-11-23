@@ -62,18 +62,23 @@ function keyOf(lines) {
  * they already have: `{ src, alias, added }`. A new one is given a
  * character no alias in the file uses, from the accented letters on, and
  * written after the file's last reviewer, or at the end of its front
- * matter, which is made if there's none.
+ * matter, which is made if there's none. `alias` asks for a character of
+ * the caller's own, as a site that gives each commenter one alias for all
+ * its files does: it's used when the file has no alias like it, and
+ * otherwise one from the accented letters on, as without it.
  */
-export function declareReviewer(src, name, { color } = {}) {
+export function declareReviewer(src, name, { color, alias: wanted } = {}) {
   const who = String(name ?? '').trim();
   if (!who || /[\n\r,]/.test(who)) throw new TypeError(`A reviewer's name is one line, with no comma: ${JSON.stringify(name)}`);
   if (color != null && !/^(?:#[0-9a-f]{3,8}|[a-z]+)$/i.test(color)) throw new TypeError(`Not a colour: ${JSON.stringify(color)}`);
+  // One UTF-16 unit, as an alias is read (features/key.js), and not `~` or `:`.
+  if (wanted != null && (typeof wanted !== 'string' || wanted.length !== 1 || /[\s~:]/.test(wanted))) throw new TypeError(`Not an alias: ${JSON.stringify(wanted)}`);
   const { lines, eol } = linesOf(src);
   const key = keyOf(lines);
   const had = [...key.values()].find((e) => e.kind === 'reviewer' && e.name === who);
   if (had) return { src: String(src), alias: had.alias, added: false };
 
-  const alias = POOL.find((c) => !key.has(c));
+  const alias = wanted != null && !key.has(wanted) ? wanted : POOL.find((c) => !key.has(c));
   if (!alias) throw new RangeError('Every alias is taken');
   const entry = `reviewer ${alias}: ${who}${color ? `, ${color}` : ''}`;
   const matter = matterOf(lines);
