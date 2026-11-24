@@ -16,6 +16,22 @@ A deck, `type: slides` or `type: workbook`, is saved as its pages, as Work
 shows them, one after another and without its speaker notes. A document is
 saved whole, `---` parts and all, with its masthead.
 
+## A review copy
+
+To send a document to someone who doesn't have reader, the review icon on its row asks who it's for: a reviewer its front matter declares, or a new name.
+**Send** saves `story.review.html`, one file to email or AirDrop, that opens in any browser and reads as the preview does, with the margin beside it.
+The reviewer writes asides there as you do in reader, beside a line, about words they select, or as a reply, each in their name; the page keeps them if it's closed, and **Send back** saves them as `story.maria.review`.
+That file holds only their asides, never the document.
+
+reader keeps what was sent as `story.sent-2026-11-23.md`, a version of `story.md`, with the reviewer declared in it if they weren't.
+**Bring back…**, in the same form, takes the `.review` file, checks every aside against the copy that was sent, and writes `story.maria.md`: the sent copy with the reviewer's `~` lines in it, as [asides](asides.md) are written.
+Nothing is written into `story.md`.
+A review sent again replaces the asides it sent before, so a reviewer can send in rounds.
+
+A review is refused, saying which aside, if it isn't of a copy sent from here, or one of its asides is signed by someone else, is about a topic the document doesn't declare or a line an aside can't be about, or says more than one line of text, with HTML, an image, or a link that runs a script.
+The copy runs only its own scripts and loads nothing from anywhere, so an image of the document's is in it, or isn't shown.
+A deck can't be sent for review yet.
+
 ## Paper
 
 **`⌘P`** prints the open document as that file prints, saving it first. A

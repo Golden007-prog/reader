@@ -1,6 +1,6 @@
 /**
  * Exporting: a document saved as one HTML file (src/export.js), or printed
- * from one.
+ * from one, or sent for review as one that takes asides (src/review.js).
  *
  * That file draws nothing, so what the preview would draw (a diagram) is
  * drawn here first, in a frame of its own out of sight, and sent with the
@@ -15,11 +15,33 @@ const DRAW_TIMEOUT = 30000;
 
 /** Saves the document at `p`, as it is on disk, as an HTML file. */
 export async function exportDocument(p) {
+  save(await exported(p), `${p.slice(p.lastIndexOf('/') + 1).replace(/\.[^.]*$/, '')}.html`);
+}
+
+function save(blob, name) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(await exported(p));
-  a.download = `${p.slice(p.lastIndexOf('/') + 1).replace(/\.[^.]*$/, '')}.html`;
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+/**
+ * Saves a review copy of the document at `p`, as it is on disk, for
+ * `reviewer` (#68): `story.review.html`, with what the preview draws drawn
+ * into it, as an export has. The server keeps what was sent as a version,
+ * whose path this gives.
+ */
+export async function exportReviewCopy(p, reviewer) {
+  const drawn = await drawnFor(p);
+  const res = await fetch('/api/review-copy', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path: p, reviewer, drawn }),
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `${res.status} ${res.statusText}`);
+  save(await res.blob(), `${p.slice(p.lastIndexOf('/') + 1).replace(/\.[^.]*$/, '')}.review.html`);
+  return { sent: decodeURIComponent(res.headers.get('X-Reader-Sent') ?? '') };
 }
 
 /**
