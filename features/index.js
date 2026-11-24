@@ -2,7 +2,7 @@
  * The features the renderer is built from, in the order their markdown-it
  * plugins are applied. Each is a directory here holding what it needs:
  *
- *   { name, requires?, plugin?, html?, css?, raw?, late?, keys?, moved?, closes?, preview?, lazy?, modules? }
+ *   { name, requires?, plugin?, html?, css?, raw?, late?, keys?, moved?, closes?, preview?, lazy?, modules?, review? }
  *
  * - `requires`: the names of the features this one is built on, whose
  *   tokens, classes or events it reads, as steps reads tasks' boxes and
@@ -45,6 +45,10 @@
  *   `location` as a lazy script is: served with every module it imports,
  *   at its place in reader (`/features/source.js`), as the asides' writer
  *   is for their composer (gh-320).
+ * - `review`: what a review copy (#68, src/review.js) takes of the feature
+ *   that writes a reviewer's notes, asides: `{ key, declare, check, apply,
+ *   merge, sentLine, textRefused, Refused }` (features/asides/review.js).
+ *   One feature has it; without it, there are no review copies.
  */
 
 import openUntil from './open-until/index.js';

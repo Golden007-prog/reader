@@ -39,6 +39,7 @@ import { marks, about } from './marks.js';
 import { escapeHtml, escapeAttr, noteEnv } from '../source.js';
 import { STYLES } from '../mark.js';
 import { shut } from '../blank.js';
+import * as review from './review.js';
 
 export function asides(md) {
   const rule = (state) => {
@@ -263,4 +264,16 @@ export default {
   preview: fileURLToPath(new URL('./preview.js', import.meta.url)),
   // What the composer writes an aside into the file with, in reader.
   modules: fileURLToPath(new URL('./write.js', import.meta.url)),
+  // What a review copy takes of asides (#68): a reviewer's, checked and
+  // written into the copy they were sent.
+  review: {
+    key: review.keyIn,
+    declare: review.declareReviewer,
+    check: review.checkAside,
+    apply: review.applyAsides,
+    merge: review.mergeChanges,
+    sentLine: review.sentLine,
+    textRefused: review.textRefused,
+    Refused: review.ReviewError,
+  },
 };

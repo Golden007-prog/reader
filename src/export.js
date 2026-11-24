@@ -92,7 +92,7 @@ const SOURCE = /^[^\s;,"'<>]+$|^'[a-z0-9+/=-]+'$/i;
  * own: `{ script: ["'self'"], connect: ["'self'"] }`. A directive it doesn't
  * have yet, `connect-src`, is added after the others.
  */
-function policy(add = {}) {
+function policy(add = {}, { offline = false } = {}) {
   for (const [name, sources] of Object.entries(add)) {
     if (!ADDABLE.includes(name)) throw new TypeError(`A policy adds to ${ADDABLE.join(', ')}, not ${JSON.stringify(name)}`);
     if (!Array.isArray(sources) || !sources.every((v) => typeof v === 'string' && SOURCE.test(v))) {
@@ -100,7 +100,9 @@ function policy(add = {}) {
     }
   }
   const named = (n) => (n.includes('-') ? n : `${n}-src`);
-  const own = POLICY.map(([n, v]) => [n, [...v, ...(add[n] ?? [])]]);
+  // Offline, an image is one inside the page, or none.
+  const base = offline ? POLICY.map(([n, v]) => [n, n === 'img' ? ['data:'] : v]) : POLICY;
+  const own = base.map(([n, v]) => [n, [...v, ...(add[n] ?? [])]]);
   const more = ADDABLE.filter((n) => add[n]?.length && !POLICY.some(([m]) => m === n)).map((n) => [n, add[n]]);
   return [...own, ...more].map(([n, v]) => `${named(n)} ${v.join(' ')}`).join('; ');
 }
@@ -127,6 +129,11 @@ const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g
  * - `scripts`: `[{ src, module }]`, loaded in order once the page is in,
  *   and `stylesheets`, `[href]`, after its own. With either, its own
  *   stylesheet is `<style id="theme">`, which the preview's scripts draw into.
+ *   A script may instead be `{ text }`, written into the page, at the end of
+ *   its body, in order, each allowed by its hash in the policy: a page that
+ *   loads nothing, as a review copy is (#68).
+ * - `offline`: true for a page that reaches nothing beyond itself: an image
+ *   is one put in it, or isn't shown.
  * - `policy`: sources added to its policy's directives, `{ script, style,
  *   connect, frame, font, img }`, each a list: `{ script: ["'self'"] }`.
  * - `lines`: true to draw it with its lines, each block's `data-line` and
@@ -137,32 +144,43 @@ const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g
  *   server serves them, rather than put it in.
  *
  * An image is read from `content.bytes(rel)`, if the content has one, and
- * otherwise from the disk, by `content.statFile(rel).abs`.
+ * otherwise from the disk, by `content.statFile(rel).abs`. Each one put in
+ * is in `inlined`, its address as the page wrote it to what took its place,
+ * for a script that draws the page again to put in too.
  */
 export function exportHtml(content, file, options = {}) {
-  const { drawn, linked = new Set(), source = false, version, send, scripts = [], stylesheets = [], policy: add, lines = false, live = false, images = 'inline' } = options;
+  const { drawn, linked = new Set(), source = false, version, send, scripts = [], stylesheets = [], policy: add, lines = false, live = false, images = 'inline', offline = false } = options;
   if (!['inline', 'linked'].includes(images)) throw new TypeError(`images is 'inline' or 'linked', not ${JSON.stringify(images)}`);
   const read = (rel) => content.read(rel).text;
   const text = content.read(file).text;
   const purpose = live ? 'preview' : 'export';
   const out = (isDeck(text) && deck(text, { file, read, drawn, lines, for: purpose })) || render(text, { file, read, drawn, lines, for: purpose });
   const missing = [];
-  const inline = (m, before, src, after) => `${before}${dataUrl(content, file, src, missing) ?? src}${after}`;
+  const inlined = {};
+  const inline = (m, before, src, after) => {
+    const url = dataUrl(content, file, src, missing);
+    if (url) inlined[src] = url;
+    return `${before}${url ?? src}${after}`;
+  };
   const page = (m, before, href, after) => `${before}${pageOf(file, href, linked) ?? href}${after}`;
   let body = out.body;
   if (images === 'inline') body = body.replace(IMG_SRC, inline).replace(BACKDROP_URL, inline);
   body = body.replace(A_HREF, page);
   const runs = scripts.length || stylesheets.length;
+  // Nothing in a script's text ends it, or starts what would keep it from ending.
+  const written = scripts.filter((s) => typeof s.text === 'string').map((s) => s.text.replace(/<(?=\/script|!--)/gi, '\\x3C'));
   const head = [
     ...stylesheets.map((href) => `<link rel="stylesheet" href="${escapeAttr(href)}">`),
     ...(source ? [`<script type="application/json" id="reader-source">${json({ file, src: blankComments(text), version, send })}</script>`] : []),
-    ...scripts.map(({ src, module }) => `<script ${module ? 'type="module"' : 'defer'} src="${escapeAttr(src)}"></script>`),
+    ...scripts.filter((s) => typeof s.text !== 'string').map(({ src, module }) => `<script ${module ? 'type="module"' : 'defer'} src="${escapeAttr(src)}"></script>`),
   ].map((l) => `${l}\n`).join('');
+  const hashes = written.map((t) => `'sha256-${crypto.createHash('sha256').update(t).digest('base64')}'`);
+  const csp = add || hashes.length || offline ? policy({ ...add, ...(hashes.length && { script: [...(add?.script ?? []), ...hashes] }) }, { offline }) : CSP;
   const html = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="${add ? escapeAttr(policy(add)) : CSP}">
+<meta http-equiv="Content-Security-Policy" content="${escapeAttr(csp)}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(out.title)}</title>
 <style${runs ? ' id="theme"' : ''}>
@@ -171,10 +189,10 @@ ${out.css.replace(/<\/(?=style)/gi, '<\\/')}
 ${head}</head>
 <body>
 ${body}
-${body.includes('class="gm-bg"') ? INK : ''}</body>
+${body.includes('class="gm-bg"') ? INK : ''}${written.map((t) => `<script>${t}</script>\n`).join('')}</body>
 </html>
 `;
-  return { name: `${path.basename(file, path.extname(file))}.html`, html, missing };
+  return { name: `${path.basename(file, path.extname(file))}.html`, html, missing, inlined };
 }
 
 /**
