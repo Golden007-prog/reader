@@ -23,7 +23,10 @@
  * The page is drawn by the same renderer, in the browser: build/review.js,
  * bundled with esbuild when a copy is first issued, and written into the
  * page with the preview's scripts. Its policy lets it run those and reach
- * nothing: no network.
+ * nothing, or, issued `send` (#69), one address: where the reader that
+ * issued it takes a review sent back, with a token of the copy's own, kept
+ * here only by its hash. `receive` takes a review sent there, with that
+ * token, for as long as the copy is open; `close` shuts it, file and all.
  */
 
 import crypto from 'node:crypto';
@@ -36,9 +39,11 @@ import { exportHtml } from './export.js';
 import { isDeck } from './slides.js';
 import { DOC_EXTS, PathError, ConflictError } from './content.js';
 
-// How many changes one review may carry.
+// How many changes one review may carry, and a copy have, in all its rounds.
 export const MAX_CHANGES = 500;
 const COPY_ID = /^[A-Za-z0-9_-]{16,64}$/;
+// A copy's token, for sending its review back (#69): 32 random bytes.
+const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const PAGE = fileURLToPath(new URL('../build/review.js', import.meta.url));
 
 /** What asides gives a review copy (features/asides/review.js), or a refusal: without asides there are none. */
@@ -94,11 +99,13 @@ export function importReview(sent, review) {
   const lines = copy.text.split(/\r?\n/).length;
   const checked = review.changes.map((c) => check(c, { alias: copy.alias, lines }));
   const changes = merge(copy.changes ?? [], checked);
+  if (changes.length > MAX_CHANGES) throw refused(`A copy takes ${MAX_CHANGES} changes at most, in all its rounds, and this would make ${changes.length}`);
   const { src } = apply(copy.text, changes);
   return { copy, changes, src };
 }
 
 const hash = (text) => crypto.createHash('sha256').update(text).digest('hex');
+const forbidden = (message) => Object.assign(new Error(message), { status: 403 });
 
 // The page's own script, bundled once for each set of languages it carries.
 const scripts = new Map();
@@ -132,7 +139,7 @@ const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g
  * what the copy is, and build/review.js. `drawn` is what the preview frame
  * drew of it (src/export.js).
  */
-export async function reviewPage(content, { id, file, reviewer, alias }, src, { drawn } = {}) {
+export async function reviewPage(content, { id, file, reviewer, alias }, src, { drawn, send } = {}) {
   const reads = {};
   // The sent copy in the document's place, and every other file it reads,
   // its comments blanked, kept for the page to draw it again.
@@ -150,8 +157,10 @@ export async function reviewPage(content, { id, file, reviewer, alias }, src, { 
   const { inlined } = exportHtml(sending, file, options);
   const { preview, page } = await pageScripts(src);
   const { stem } = parts(path.posix.basename(file));
-  const copy = { copy: id, file, reviewer, alias, name: `${stem}.${slug(reviewer)}.review`, reads, drawn: drawn ?? null, images: inlined };
-  const { html } = exportHtml(sending, file, { ...options, scripts: [{ text: preview }, { text: `window.ReviewCopy = ${json(copy)};\n` }, { text: page }] });
+  const copy = { copy: id, file, reviewer, alias, name: `${stem}.${slug(reviewer)}.review`, reads, drawn: drawn ?? null, images: inlined, ...(send && { send }) };
+  const scripts = [{ text: preview }, { text: `window.ReviewCopy = ${json(copy)};\n` }, { text: page }];
+  // It reaches the one address it sends to, if any, and nothing else.
+  const { html } = exportHtml(sending, file, { ...options, scripts, ...(send && { policy: { connect: [send.url] } }) });
   return { name: `${stem}.review.html`, html };
 }
 
@@ -214,7 +223,7 @@ export function createReviews(content, { today }) {
     }
   }
 
-  return {
+  const reviews = {
     /** The reviewers `file` declares, `[{ alias, name }]`, for one to be picked. */
     reviewers(file) {
       return asides().key(content.read(file).text).reviewers;
@@ -223,9 +232,11 @@ export function createReviews(content, { today }) {
     /**
      * Sends `file` for `reviewer` to review: keeps the sent copy, with the
      * reviewer declared in it, records the copy, and draws its page.
-     * `{ copy, sent, alias, name, html }`.
+     * `{ copy, sent, alias, name, html }`. With `send`, the address of the
+     * endpoint a review may be sent back to (#69), the page sends it there,
+     * with a token made for this copy alone.
      */
-    async issue(file, { reviewer, drawn } = {}) {
+    async issue(file, { reviewer, drawn, send } = {}) {
       if (!DOC_EXTS.has(path.posix.extname(String(file)).toLowerCase())) throw new PathError(`not a document: ${file}`);
       const { declare, key } = asides();
       const { text } = content.read(file);
@@ -261,14 +272,35 @@ export function createReviews(content, { today }) {
       }
       const id = crypto.randomBytes(16).toString('base64url');
       const record = { id, file, sent, reviewer: name, alias, issued: new Date().toISOString(), hash: hash(src), open: true, changes: [] };
-      const { name: pageName, html } = await reviewPage(content, record, src, { drawn });
+      let to = null;
+      if (send) {
+        const token = crypto.randomBytes(32).toString('base64url');
+        to = { url: send, token };
+        Object.assign(record, { send, tokenHash: hash(token) });
+      }
+      const { name: pageName, html } = await reviewPage(content, record, src, { drawn, send: to });
       writeRecord(record);
       return { copy: id, sent, alias, name: pageName, html };
     },
 
     find,
 
-    /** Closes the copy `id`: a review of it is refused from now on. */
+    /**
+     * The copies of `file` still open, newest first: `[{ copy, reviewer,
+     * sent, issued, sends, reviewed, arrived }]`, `sends` whether its page
+     * sends its review here, and `arrived` when one last did.
+     */
+    copies(file) {
+      return records().filter((r) => r.open && r.file === file).sort((a, b) => b.issued.localeCompare(a.issued))
+        .map((r) => ({ copy: r.id, reviewer: r.reviewer, sent: r.sent, issued: r.issued, sends: Boolean(r.tokenHash), reviewed: r.reviewed ?? null, arrived: r.arrived ?? null }));
+    },
+
+    /** Each reviewed file a review was sent back to, by its path, and when it last came. */
+    arrivals() {
+      return new Map(records().filter((r) => r.reviewed && r.arrived).map((r) => [r.reviewed, r.arrived]));
+    },
+
+    /** Closes the copy `id`: a review of it is refused from now on, sent or brought in, and its token with it. */
     close(id) {
       const record = readRecord(id);
       if (!record) throw new PathError(`no such copy: ${id}`);
@@ -277,11 +309,29 @@ export function createReviews(content, { today }) {
     },
 
     /**
+     * Takes `review`, sent back from the copy's page (#69) with `token`:
+     * refused, 403, unless that's the token the copy was issued with and the
+     * copy is still open; then brought in as `import` does it, and the time
+     * it came kept, for the writer to see. `{ copy, changes }`.
+     */
+    receive(review, token) {
+      const record = readRecord(review?.copy);
+      const given = typeof token === 'string' && TOKEN.test(token) ? Buffer.from(hash(token), 'hex') : null;
+      const kept = record?.tokenHash ? Buffer.from(record.tokenHash, 'hex') : null;
+      if (!given || !kept || given.length !== kept.length || !crypto.timingSafeEqual(given, kept)) {
+        throw forbidden('This reader takes no review of that copy with that token');
+      }
+      if (!record.open) throw forbidden('The writer has closed this copy: it takes no more reviews');
+      const { copy, changes } = reviews.import({ copy: review.copy, changes: review.changes }, { arrived: new Date().toISOString() });
+      return { copy, changes };
+    },
+
+    /**
      * Brings in `review`, as importReview checks it: writes the reviewed
      * file, `story.<reviewer>.md`, from the sent copy, and keeps what came
      * back. `{ path, copy, changes }`, how many changes it now has.
      */
-    import(review) {
+    import(review, { arrived } = {}) {
       const { copy, changes, src } = importReview(find, review);
       // Its own file, once it has one; a file of the writer's isn't written over.
       let to = copy.reviewed;
@@ -297,10 +347,11 @@ export function createReviews(content, { today }) {
         if (err instanceof ConflictError) throw new ConflictError(`${to} has been changed since the last review of it came in, so it's left as it is`, err.mtime);
         throw err;
       }
-      const record = { ...copy, changes, reviewed: to, reviewedMtime: written.mtime };
+      const record = { ...copy, changes, reviewed: to, reviewedMtime: written.mtime, ...(arrived && { arrived }) };
       delete record.text;
       writeRecord(record);
       return { path: to, copy: copy.id, changes: changes.length };
     },
   };
+  return reviews;
 }

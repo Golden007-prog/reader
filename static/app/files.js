@@ -23,7 +23,7 @@ import { startToday } from './starting.js';
 import { drawCopy } from './copying.js';
 import { goToHeading } from './goto.js';
 import { ICONS, icon } from './icons.js';
-import { openReview } from './reviewing.js';
+import { openReview, newReview, seeReview } from './reviewing.js';
 
 const LONG_PRESS = 500;
 
@@ -202,12 +202,22 @@ function button(cls, name, sub) {
   return b;
 }
 
+/** A row's mark that a review was sent back to one of `files`, not opened since (reviewing.js). */
+function arrived(b, files) {
+  if (!files.some(newReview)) return;
+  const mark = document.createElement('span');
+  mark.className = 'arrived';
+  mark.textContent = 'review in';
+  b.append(mark);
+}
+
 /** A file, or a file and its versions, which opens the main one. */
 function rowItem(row, { dir = '' } = {}) {
   const li = document.createElement('li');
   if (row.kind === 'file') {
     const f = row.file;
     const b = button('file', row.name, [dir, f.type === 'pdf' ? 'pdf' : ''].filter(Boolean).join(' · '));
+    arrived(b, [f]);
     fileButton(b, f.path);
     li.append(b, actions([
       f.type === 'md' && action('branch', 'Branch: copy as another version', () => branch(f.path)),
@@ -218,6 +228,7 @@ function rowItem(row, { dir = '' } = {}) {
     return li;
   }
   const b = button('file group', row.name, [dir, `${row.versions.length} versions`].filter(Boolean).join(' · '));
+  arrived(b, row.versions.map((v) => v.file));
   fileButton(b, row.opens.path);
   b.dataset.group = row.name;
   b.dataset.dir = row.dir;
@@ -234,6 +245,7 @@ function versionItem(group, v) {
   const li = document.createElement('li');
   const when = new Date(v.file.mtime).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   const b = button('file', v.variant || 'main', [when, v.file.type === 'pdf' ? 'pdf' : ''].filter(Boolean).join(' · '));
+  arrived(b, [v.file]);
   fileButton(b, v.file.path);
   const md = v.file.type === 'md';
   li.append(b, actions([
@@ -587,6 +599,10 @@ export async function open(p) {
 
   const entry = state.files.find((f) => f.path === p);
   const type = entry?.type || (/\.pdf$/i.test(p) ? 'pdf' : 'md');
+  if (newReview(entry)) {
+    seeReview(entry);
+    drawTree();
+  }
   setConflict(false);
 
   if (type === 'pdf') {

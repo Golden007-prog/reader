@@ -32,6 +32,19 @@ A review is refused, saying which aside, if it isn't of a copy sent from here, o
 The copy runs only its own scripts and loads nothing from anywhere, so an image of the document's is in it, or isn't shown.
 A deck can't be sent for review yet.
 
+### Sent straight back
+
+When reader can be reached from other devices ([`--host`, `--allow-host`, `--review-host` or `--tailscale`](install.md#from-another-device)), the copy it saves knows where it came from.
+Its **Send back** sends the reviewer's asides straight to your reader instead, and they land as `story.maria.md`, just as **Bring back…** would write them, with nothing for the reviewer to save or attach.
+If the page can't reach your reader from where the reviewer is, or your reader doesn't take the review, it saves `story.maria.review` instead and says which it did.
+A browser may ask the reviewer first whether the page may reach a device on their network.
+
+The row of a file a review was sent back to says **review in** until you open it.
+
+Each copy carries a key of its own, which works until you close the copy.
+The review form lists the copies of a document still open; **Close** on one takes no more reviews of it, sent back or brought in, so close a copy that's been forwarded to someone it wasn't for.
+The copy can reach that one address and nothing else, and your reader takes only a review from it: of a copy still open, with that copy's key, of so many asides, and only so many times in ten minutes.
+
 ## Paper
 
 **`⌘P`** prints the open document as that file prints, saving it first. A

@@ -349,7 +349,7 @@ test('the server sends a review copy and brings a review in, refusing one it can
   const base = `http://127.0.0.1:${server.address().port}`;
   const json = (method, url, body) => fetch(base + url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   try {
-    assert.deepEqual(await (await fetch(`${base}/api/review-copy?path=story.md`)).json(), { reviewers: [{ alias: 'm', name: 'Maria' }] });
+    assert.deepEqual(await (await fetch(`${base}/api/review-copy?path=story.md`)).json(), { reviewers: [{ alias: 'm', name: 'Maria' }], copies: [] });
     const res = await json('POST', '/api/review-copy', { path: 'story.md', reviewer: 'Maria' });
     assert.equal(res.status, 200);
     assert.match(res.headers.get('content-disposition'), /filename="story\.review\.html"/);

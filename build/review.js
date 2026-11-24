@@ -13,6 +13,13 @@
  * `story.<reviewer>.review`, `{ copy, changes }`: what hasn't been sent
  * yet, or, with nothing new, all of it again. It never carries the
  * document.
+ *
+ * A copy issued by a reader that can be reached from elsewhere (#69) says
+ * where, `send: { url, token }`, and Send back POSTs the same there, with
+ * the token, as text/plain, a simple request with no preflight; the page's
+ * policy lets it reach that address and no other. Where it can't connect,
+ * or the reader doesn't take it, it downloads the file instead, and says
+ * which it did.
  */
 
 import { render } from '../src/render.js';
@@ -146,21 +153,76 @@ function tell() {
   said.textContent = note || `Reviewing as ${copy.reviewer}. ${count}.`;
 }
 
-send.addEventListener('click', () => {
+// How long a POST may take before the page gives up on it and saves the file.
+const SEND_TIMEOUT = 15000;
+
+/**
+ * POSTs `changes` to the writer's reader: null once it has them, or else
+ * what kept them from it, to say.
+ */
+async function post(changes) {
+  let res;
+  try {
+    res = await fetch(copy.send.url, {
+      method: 'POST',
+      body: JSON.stringify({ copy: copy.copy, token: copy.send.token, changes }),
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      mode: 'cors',
+      credentials: 'omit',
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+      signal: AbortSignal.timeout?.(SEND_TIMEOUT),
+    });
+  } catch {
+    return 'The writer’s reader couldn’t be reached from here';
+  }
+  if (res.ok) return null;
+  let why = '';
+  try {
+    why = (await res.json()).error ?? '';
+  } catch {
+    /* not said */
+  }
+  if (res.status === 429) why = 'too many have been sent for now';
+  return `The writer’s reader didn’t take them${why ? ` (${plain(why).replace(/\.$/, '')})` : ''}`;
+}
+
+const plural = (n) => `${n} aside${n === 1 ? '' : 's'}`;
+
+send.addEventListener('click', async () => {
   if (!state.changes.length) return say('Nothing to send yet: write an aside beside a line first.');
   const fresh = state.changes.filter((c) => !state.sent.includes(c.id));
   const changes = fresh.length ? fresh : state.changes;
+  let why = '';
+  if (copy.send) {
+    send.disabled = true;
+    say(`Sending ${plural(changes.length)} back…`);
+    why = await post(changes);
+    send.disabled = false;
+    if (!why) {
+      sent(changes);
+      say(`Sent ${plural(changes.length)} back to the writer’s reader.`);
+      setTimeout(() => say(''), 8000);
+      return;
+    }
+  }
   const blob = new Blob([`${JSON.stringify({ copy: copy.copy, changes }, null, 2)}\n`], { type: 'application/json' });
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: copy.name });
   document.body.append(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  sent(changes);
+  say(why
+    ? `${why}, so ${plural(changes.length)} ${changes.length === 1 ? 'is' : 'are'} saved as ${copy.name} instead: send that file to the writer.`
+    : `Saved ${plural(changes.length)} as ${copy.name}: send that file to the writer.`);
+  setTimeout(() => say(''), why ? 20000 : 8000);
+});
+
+function sent(changes) {
   state.sent = [...new Set([...state.sent, ...changes.map((c) => c.id)])];
   keep();
-  say(`Saved ${changes.length} aside${changes.length === 1 ? '' : 's'} as ${copy.name}: send that file to the writer.`);
-  setTimeout(() => say(''), 8000);
-});
+}
 
 if (asides && copy && source) {
   document.head.append(Object.assign(document.createElement('style'), { textContent: STYLE }));
