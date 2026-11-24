@@ -122,6 +122,10 @@ async function renderPage({ resetScroll = false } = {}) {
     dark: Theme.dark(),
     // how the page is set to be seen, as the address says (address.js)
     address: paramsFor(path),
+    // the file as the editor holds it, and who's writing, for an aside
+    // written from the page (features/asides, gh-320)
+    source: el.editor.value,
+    writer: state.writer,
   });
   // What's above may have grown or shrunk; put the page back level.
   if (!resetScroll) sendScroll();

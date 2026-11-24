@@ -33,6 +33,7 @@ export const state = {
   files: [],
   today: null,          // the date it is, by the server: which files Today lists
   dayStarts: 0,         // when the server's day starts, in minutes after midnight (`--day-starts`), for the page's Today (gh-269)
+  writer: '',           // who's writing, the first word of `git config user.name`, for an aside written from the page (gh-320)
   starts: new Map(),    // the folders with a series of dated files, by the server, each by its folder: where today's is, or how to start it
   dir: '',              // the folder the file list shows
   group: null,          // or the versions of this file in it, by name

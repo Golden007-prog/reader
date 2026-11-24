@@ -257,6 +257,17 @@ Hovering a mark or an aside about it picks out both, and the line. A
 mark's topic shows on hover too, and a screen reader says it, so it isn't
 known only by its colour.
 
+## Writing one from the page
+
+In Work and in Edit, an aside can be written from the page as well as typed in the source.
+Point beside a line, and a `+` shows in the margin level with it: press it, write, and press **Write** (or ⌘↵), and the aside goes into the file under that line, as you'd have typed it.
+Select some words in the line first, and the aside is about them, `~[words]`, with a way to mark them, `{circle}` or `{highlight}` say.
+A thread's **Reply** writes a reply in it, `~~`.
+The topics the front matter declares can be picked, and one undo takes the aside back out.
+
+In your own file, it's in your own voice, plain `~`, unless the front matter declares a reviewer by your first name, as git knows you (`git config user.name`): then it's written with their alias.
+A page past the time it's open until still takes an aside: it's about the record, and changes nothing in it.
+
 ## A note to whoever opens the file
 
 An HTML comment on lines of its own is left out of the page, asides

@@ -37,6 +37,7 @@ import { ownClass } from './key.js';
 import { KEYS, keyOf, unreadOf } from '../key.js';
 import { marks, about } from './marks.js';
 import { escapeHtml, escapeAttr, noteEnv } from '../source.js';
+import { STYLES } from '../mark.js';
 import { shut } from '../blank.js';
 
 export function asides(md) {
@@ -72,6 +73,12 @@ export function asides(md) {
     env.margin = [...(env.margin ?? []), ...asides.map((aside) => ({ anchor: aside.anchor, render: (attrs) => cell(md, aside, env, attrs) }))];
     const shown = legend(asides, key, env);
     if (shown) env.masthead = [...(env.masthead ?? []), shown];
+    // Who may write one from the page, and about what, for the composer.
+    // Beside the legend, if there's one, so the page reads as it did.
+    if (env.drawing?.lines && (env.drawing.for ?? 'preview') === 'preview') {
+      const more = env.masthead ?? [];
+      env.masthead = [...more.slice(0, -1), `${more.at(-1) ?? ''}${composing(key)}`];
+    }
   };
   // After the page's front matter and comments are off, or after
   // normalizing when there's no such rule (a test of the feature alone).
@@ -93,7 +100,10 @@ function cell(md, aside, env, attrs = '') {
   const words = about(aside.mark);
   const tied = aside.mark?.id;
   const style = [aside.by?.who && `--by: ${escapeHtml(aside.by.who.color)}`, tied && aside.mark.color && `--mk: ${escapeHtml(aside.mark.color)}`].filter(Boolean).join('; ');
-  attrs = `${style ? ` style="${style}"` : ''}${tied ? ` data-mark="${escapeHtml(tied)}"` : ''}${voice(aside.by)}${attrs}`;
+  // Its own first line, for a reply to it, where the page is drawn with
+  // its lines (preview.js, gh-320).
+  const thread = env.drawing?.lines ? ` data-thread="${aside.line}"` : '';
+  attrs = `${style ? ` style="${style}"` : ''}${tied ? ` data-mark="${escapeHtml(tied)}"` : ''}${voice(aside.by)}${thread}${attrs}`;
   const replies = aside.replies?.length ? `<div class="gm-replies">\n${aside.replies.map((r) => reply(md, r, env)).join('')}</div>\n` : '';
   const resolved = Boolean(aside.box?.checked);
   // A thread that can be resolved opens with its check, before who it's from,
@@ -221,6 +231,19 @@ export function legend(asides, key, env = {}) {
   return `<div class="gm-legend"${filters ? ' role="group" aria-label="Show the asides of"' : ''}>${used.map(chip).join('')}${clear}</div>`;
 }
 
+/**
+ * What the composer (preview.js, gh-320) needs of the page to write an
+ * aside on it: the reviewers and topics the front matter declares, each
+ * `{ alias, name }`, and the ways it can mark words. Out of sight, and
+ * read by nothing else; drawn where the page is read in the app, with its
+ * lines, or on a page drawn as the app draws it (an export that runs, gh-317).
+ */
+function composing(key) {
+  const of = (kind) => [...(key?.values() ?? [])].filter((e) => e.kind === kind).map(({ alias, name }) => ({ alias, name }));
+  const data = { reviewers: of('reviewer'), topics: of('topic'), styles: STYLES };
+  return `<span class="gm-compose-key" hidden data-key="${escapeAttr(JSON.stringify(data))}"></span>`;
+}
+
 /** What's shown for a line declaring an alias that can't be read: a warning, with the line as written. */
 function unread(line) {
   return `<span class="gm-key-unread" role="note"><span class="gm-key-sign" aria-hidden="true">⚠</span> Can't Read <span class="gm-key-line">${escapeHtml(line.trim())}</span></span>`;
@@ -236,6 +259,8 @@ export default {
   // leave as text, tabs' among them (marks.js).
   late: marks,
   css: ['./asides.css', './marks.css'].map((f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8')).join('\n'),
-  // The line from a mark to the asides about it.
+  // The line from a mark to the asides about it, and the composer (gh-320).
   preview: fileURLToPath(new URL('./preview.js', import.meta.url)),
+  // What the composer writes an aside into the file with, in reader.
+  modules: fileURLToPath(new URL('./write.js', import.meta.url)),
 };

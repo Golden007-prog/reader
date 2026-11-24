@@ -118,9 +118,11 @@ export function toLineEdge(end, extend) {
  * `undo` puts the edit on the editor's undo stack, which means passing it
  * through the editor's focus, and back; not in work mode or while presenting,
  * though, and not for a field or puzzle, which would lose the keyboard. `drawn` says the page shows the
- * edit already and needn't be rendered again for it.
+ * edit already and needn't be rendered again for it. `worked: false` says
+ * it isn't the page's inputs being worked, but something written, as an
+ * aside is, which a page past its time still takes (gh-320).
  */
-export function applyEdit({ edits, undo = false, drawn = false }, { fromStage = false } = {}) {
+export function applyEdit({ edits, undo = false, drawn = false, worked = true }, { fromStage = false } = {}) {
   if (state.current?.type !== 'md') return;
   // reader's own file is read, not written: what the page changed is put back.
   if (readOnly()) {
@@ -134,8 +136,9 @@ export function applyEdit({ edits, undo = false, drawn = false }, { fromStage = 
     if (deck.open) loadDeck().then((ok) => ok && showSlide());
     return;
   }
-  // For the server to refuse, should the page be long past its time.
-  state.worked = true;
+  // For the server to refuse, should the page be long past its time: not
+  // an aside, which is about the record and changes nothing in it (gh-320).
+  if (worked !== false) state.worked = true;
   const lines = t.value.split('\n').length;
   const { selectionStart, selectionEnd, scrollTop } = t;
   if (undo && !state.working && !deck.open) {

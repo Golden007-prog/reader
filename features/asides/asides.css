@@ -223,3 +223,100 @@
    In the system's colours, the sign and the weight say it. */
 .gm-key-unread { font-weight: 600; }
 .gm-key-sign, .gm-key-line { color: var(--gm-warning); }
+
+/* ---------- the composer (gh-320) --------------------------------------- */
+
+/* An aside written from the page: a button beside the line the pointer is
+ * level with, out of sight till it's near or the keyboard is on it, and
+ * the composer it opens, over the margin, level with its line. Drawn in the
+ * page's own ink and paper, its marks in a control's ink, 3:1 on the paper
+ * (src/columns.css's --gm-control-ink), and in the system's colours where
+ * they're forced; everything pressed is 24 pixels square or more. */
+.gm-doc:has(.gm-compose-add, .gm-compose-beside) { position: relative; }
+.gm-compose-add {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid var(--gm-control-ink);
+  border-radius: 50%;
+  background: var(--gm-paper);
+  color: var(--gm-control-ink);
+  font: 700 16px/1 var(--gm-sans);
+  cursor: pointer;
+}
+.gm-compose-add::after { content: "+"; }
+.gm-compose-add:not(.gm-on):not(:focus-visible) { opacity: 0; }
+.gm-compose-add:hover { color: var(--gm-ink); border-color: var(--gm-ink); }
+.gm-compose-add[hidden] { display: none; }
+.gm-composer {
+  box-sizing: border-box;
+  margin: var(--gm-space-3) 0;
+  padding: var(--gm-space-4);
+  border: 1.5px solid var(--gm-control-ink);
+  border-radius: 6px;
+  background: var(--gm-paper);
+  color: var(--gm-ink);
+  font: 0.86rem/1.4 var(--gm-sans);
+}
+.gm-composer.gm-compose-beside {
+  position: absolute;
+  z-index: 3;
+  margin: 0;
+}
+.gm-compose-head { margin: 0 0 var(--gm-space-3); font-weight: 600; }
+.gm-compose-topics { display: flex; flex-wrap: wrap; gap: var(--gm-space-2); margin-bottom: var(--gm-space-3); }
+.gm-composer button,
+.gm-composer select,
+.gm-reply-add {
+  box-sizing: border-box;
+  min-height: 24px;
+  min-width: 24px;
+  padding: 0 var(--gm-space-4);
+  border: 1.5px solid var(--gm-control-ink);
+  border-radius: 999px;
+  background: var(--gm-paper);
+  color: var(--gm-ink);
+  font: 600 0.8rem/1 var(--gm-sans);
+  cursor: pointer;
+}
+.gm-composer select { border-radius: 4px; }
+.gm-compose-topics button[aria-pressed="true"] { background: var(--gm-ink); color: var(--gm-paper); border-color: var(--gm-ink); }
+.gm-compose-style { display: block; margin-bottom: var(--gm-space-3); }
+.gm-composer textarea {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-height: 4.5em;
+  padding: var(--gm-space-3);
+  border: 1.5px solid var(--gm-control-ink);
+  border-radius: 4px;
+  background: var(--gm-paper);
+  color: var(--gm-ink);
+  font: inherit;
+  resize: vertical;
+}
+.gm-compose-error { margin: var(--gm-space-3) 0 0; color: var(--gm-ink); font-weight: 600; }
+.gm-compose-error[hidden] { display: none; }
+.gm-compose-actions { display: flex; gap: var(--gm-space-3); margin-top: var(--gm-space-3); }
+.gm-compose-write { background: var(--gm-ink); color: var(--gm-paper); border-color: var(--gm-ink); }
+.gm-reply-add::after { content: "Reply"; }
+.gm-reply-add { display: block; margin-top: var(--gm-space-3); background: none; color: var(--gm-ink-soft); }
+.gm-composer :focus-visible,
+.gm-compose-add:focus-visible,
+.gm-reply-add:focus-visible { outline: 2px solid var(--gm-accent); outline-offset: 2px; }
+@media (forced-colors: active) {
+  .gm-compose-add, .gm-composer, .gm-composer button, .gm-composer select, .gm-composer textarea, .gm-reply-add {
+    border-color: ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+  }
+  .gm-composer { background: Canvas; color: CanvasText; }
+  .gm-compose-topics button[aria-pressed="true"], .gm-compose-write { background: Highlight; color: HighlightText; border-color: Highlight; }
+}
+@media print {
+  .gm-compose-add, .gm-composer, .gm-reply-add { display: none; }
+}

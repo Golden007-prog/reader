@@ -14,7 +14,8 @@
  *                         from the app's origin (`APP`) unless told another
  *   settle()              the end of the turn, when the edits a page holds go up
  *   preview()             the preview frame as the server serves it, every feature's
- *                         script in it: `show(body)` draws a render, as the app sends one
+ *                         script in it (or `features`' only): `show(body)` draws a
+ *                         render, as the app sends one
  *   assertElement(a, b)   that a and b are the same element, and
  *   assertNotElement      that they are not: both fail at once, naming each
  *                         element by its tag, id and classes, where a failing
@@ -89,9 +90,9 @@ export function frame(html = '', opts) {
   return { window, document: window.document, posted, send };
 }
 
-export function preview(opts = {}) {
+export function preview({ features = FEATURES, ...opts } = {}) {
   const f = frame(read('static/preview.html'), { url: 'http://frames.localhost:8734/preview.html', ...opts });
-  run(f.window, 'static/preview-api.js', 'static/spoken.js', 'static/tone.js', ...FEATURES.flatMap((x) => [x.preview ?? []].flat()), 'static/ink.js', 'static/preview.js');
+  run(f.window, 'static/preview-api.js', 'static/spoken.js', 'static/tone.js', ...features.flatMap((x) => [x.preview ?? []].flat()), 'static/ink.js', 'static/preview.js');
   const show = (body, m = {}) => f.send({ type: 'render', css: '', body, ...m });
   return { ...f, show };
 }

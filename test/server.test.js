@@ -305,6 +305,38 @@ test('the preview loads a script for each kind of puzzle and each feature that h
   assert.equal((await fetch(`${base}/features/qa/preview.js`)).status, 404);
 });
 
+test('the frames serve the modules a feature\'s script imports itself, each with what it imports, and nothing else of reader\'s (gh-320)', async () => {
+  // The asides' writer, for their composer, and every module it imports, at its place in reader.
+  for (const url of ['/features/asides/write.js', '/features/asides/preprocess.js', '/features/asides/key.js', '/features/key.js',
+    '/features/mark.js', '/features/color.js', '/features/source.js', '/static/markdown.js']) {
+    const res = await fetch(frames + url);
+    assert.equal(res.status, 200, url);
+    assert.match(res.headers.get('content-type'), /^text\/javascript/, url);
+  }
+  // Not the feature's other modules, nor anything else of reader's.
+  for (const url of ['/features/asides/index.js', '/features/asides/api.js', '/features/asides/marks.js', '/features/index.js',
+    '/static/app/main.js', '/static/edits.js', '/src/server.js', '/src/writer.js', '/package.json', '/features/asides/write.test.js',
+    '/features/../src/server.js', '/static/../src/server.js']) {
+    assert.equal((await fetch(frames + url)).status, 404, url);
+  }
+  // Nor from the app.
+  assert.equal((await fetch(`${base}/features/asides/write.js`)).status, 404);
+});
+
+test('info says who\'s writing: the first word of their git user.name, or what the server was told (gh-320)', async () => {
+  const told = createServer({ root, writer: 'Josh' });
+  await new Promise((r) => told.server.listen(0, '127.0.0.1', r));
+  try {
+    const { writer } = await (await fetch(`http://127.0.0.1:${told.server.address().port}/api/info`)).json();
+    assert.equal(writer, 'Josh');
+  } finally {
+    told.server.close();
+  }
+  // Asked of git otherwise, which may know no one: a word, or nothing.
+  const { writer } = await (await fetch(base + '/api/info')).json();
+  assert.match(writer, /^\S*$/);
+});
+
 test('each page says what it may load: its own scripts only, nothing inline', async () => {
   const policy = async (url) => (await fetch((url === '/preview.html' ? frames : base) + url)).headers.get('content-security-policy');
   for (const page of ['/', '/speaker.html', '/preview.html']) {

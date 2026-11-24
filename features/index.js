@@ -2,7 +2,7 @@
  * The features the renderer is built from, in the order their markdown-it
  * plugins are applied. Each is a directory here holding what it needs:
  *
- *   { name, requires?, plugin?, html?, css?, raw?, late?, keys?, moved?, closes?, preview?, lazy? }
+ *   { name, requires?, plugin?, html?, css?, raw?, late?, keys?, moved?, closes?, preview?, lazy?, modules? }
  *
  * - `requires`: the names of the features this one is built on, whose
  *   tokens, classes or events it reads, as steps reads tasks' boxes and
@@ -40,6 +40,11 @@
  *   frame to load itself, when a page needs it: a big one, say, that most
  *   pages don't. It's named from the frame's `location`, not its `<base>`,
  *   which is the app's (CONTRIBUTING.md).
+ * - `modules`: the path of an ES module, or a list of them, that the
+ *   feature's preview script `import()`s itself, from the frame's
+ *   `location` as a lazy script is: served with every module it imports,
+ *   at its place in reader (`/features/source.js`), as the asides' writer
+ *   is for their composer (gh-320).
  */
 
 import openUntil from './open-until/index.js';
