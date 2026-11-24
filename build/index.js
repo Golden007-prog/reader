@@ -30,6 +30,7 @@ import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 import hljs from 'highlight.js';
 import { FEATURES } from '../features/index.js';
+import { fenceNames } from './fences.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SHIMS = Object.fromEntries(['fs', 'url', 'path', 'highlight'].map((m) => [m, fileURLToPath(new URL(`./shims/${m}.js`, import.meta.url))]));
@@ -82,13 +83,14 @@ function embeds(def, seen = new Set()) {
  * highlight.js's languages that `highlight.js/lib/common` doesn't carry:
  * each by every name a fence may give it (`NAMES`), the languages it
  * embeds (`NEEDS`), and its file, loaded with `import()` (`LOAD`), which
- * a build that splits makes a chunk of its own.
+ * a build that splits makes a chunk of its own. `only`, a set of their
+ * names, leaves the rest out.
  */
-function otherLanguages() {
+function otherLanguages(only) {
   const names = {};
   const needs = {};
   const load = [];
-  for (const name of hljs.listLanguages().filter((n) => !COMMON.has(n)).sort()) {
+  for (const name of hljs.listLanguages().filter((n) => !COMMON.has(n) && (!only || only.has(n))).sort()) {
     const def = hljs.getLanguage(name);
     for (const alias of [name, ...[def.aliases ?? []].flat()]) names[alias.toLowerCase()] ??= name;
     const embedded = embeds(def).map(keyOf).filter((n) => n && n !== name);
@@ -99,19 +101,36 @@ function otherLanguages() {
 }
 
 /**
+ * The languages `src`'s fences name that `highlight.js/lib/common` doesn't
+ * carry, and those they embed, by the names they're registered by.
+ */
+export function languagesIn(src) {
+  const out = new Set();
+  const add = (name) => {
+    if (!name || COMMON.has(name) || out.has(name)) return;
+    out.add(name);
+    embeds(hljs.getLanguage(name)).map(keyOf).forEach(add);
+  };
+  for (const name of fenceNames(src)) add(hljs.getLanguage(name) && keyOf(name));
+  return [...out].sort();
+}
+
+/**
  * The esbuild plugin that lets reader's modules run in a browser as they
  * are. highlight.js comes with its common languages, and the rest each in
  * a chunk of its own when the build splits (`splitting: true`), or in the
- * bundle when it doesn't.
+ * bundle when it doesn't. `languages` names the only others to carry, as
+ * a page of its own does for the fences it has (`languagesIn`).
  */
-export function readerPlugin() {
+export function readerPlugin({ languages } = {}) {
+  const only = languages ? new Set(languages) : null;
   return {
     name: 'reader',
     setup(build) {
       build.onResolve({ filter: /^(?:node:)?(?:fs|url|path)$/ }, (a) => ({ path: SHIMS[a.path.replace(/^node:/, '')] }));
       build.onResolve({ filter: /^highlight\.js$/ }, () => ({ path: SHIMS.highlight }));
       build.onResolve({ filter: /^reader:(?:files|highlight)$/ }, (a) => ({ path: a.path.slice('reader:'.length), namespace: 'reader' }));
-      build.onLoad({ filter: /^highlight$/, namespace: 'reader' }, () => ({ contents: otherLanguages(), loader: 'js', resolveDir: ROOT }));
+      build.onLoad({ filter: /^highlight$/, namespace: 'reader' }, () => ({ contents: otherLanguages(only), loader: 'js', resolveDir: ROOT }));
       build.onLoad({ filter: /^files$/, namespace: 'reader' }, () => {
         const { FILES, DIRS } = ownFiles();
         return { contents: `export const FILES = ${JSON.stringify(FILES)};\nexport const DIRS = ${JSON.stringify(DIRS)};\n`, loader: 'js' };
@@ -139,6 +158,34 @@ export function previewScripts() {
     ...(i ? features : []),
     ...[...part.matchAll(/<script src="\/([^"]+)"><\/script>/g)].map((m) => own(m[1])),
   ]);
+}
+
+/** The frame's scripts as one, each named, joined as they are, as they share its page. */
+export function previewScriptsText() {
+  return previewScripts().map(([address, file]) => `// ${address}\n${fs.readFileSync(file, 'utf8').replace(/\n*$/, '\n')}`).join(';\n');
+}
+
+/**
+ * `entry`, a script of a page's own, bundled with what it imports of
+ * reader's into one classic script, to be written into the page: with
+ * highlight.js's common languages and `languages`, and nothing loaded
+ * later. A review copy's (#68).
+ */
+export async function pageScript(entry, { languages = [], minify = true } = {}) {
+  const { outputFiles } = await esbuild.build({
+    entryPoints: [entry],
+    write: false,
+    bundle: true,
+    format: 'iife',
+    platform: 'browser',
+    target: 'es2022',
+    minify,
+    // Its licences go with it, at its end.
+    legalComments: 'eof',
+    logLevel: 'warning',
+    plugins: [readerPlugin({ languages })],
+  });
+  return outputFiles[0].text;
 }
 
 /** What the frame loads when it needs it, each as `[address, file]`. */
@@ -170,8 +217,7 @@ export async function bundle({ outdir = path.join(ROOT, 'dist'), minify = false 
   const written = Object.keys(metafile.outputs).filter((f) => f.endsWith('.js')).map((f) => path.relative(outdir, f).split(path.sep).join('/')).sort((a, b) => (a === 'reader.js' ? -1 : b === 'reader.js' ? 1 : a.localeCompare(b)));
   // The frame's scripts share its page, as its <script>s do, so they're
   // joined as they are, each named.
-  const scripts = previewScripts().map(([address, file]) => `// ${address}\n${fs.readFileSync(file, 'utf8').replace(/\n*$/, '\n')}`);
-  fs.writeFileSync(path.join(outdir, 'preview.js'), scripts.join(';\n'));
+  fs.writeFileSync(path.join(outdir, 'preview.js'), previewScriptsText());
   fs.copyFileSync(path.join(ROOT, 'static/preview.css'), path.join(outdir, 'preview.css'));
   written.push('preview.js', 'preview.css');
   for (const [address, file] of lazyScripts()) {

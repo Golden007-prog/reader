@@ -58,6 +58,15 @@ function keyOf(lines) {
 }
 
 /**
+ * The reviewers and topics `src`'s front matter declares, each `{ alias,
+ * name }`, in the order it declares them.
+ */
+export function keyIn(src) {
+  const of = (kind) => [...keyOf(linesOf(src).lines).values()].filter((e) => e.kind === kind).map(({ alias, name }) => ({ alias, name }));
+  return { reviewers: of('reviewer'), topics: of('topic') };
+}
+
+/**
  * Declares `name` a reviewer in `src`'s front matter, or finds the alias
  * they already have: `{ src, alias, added }`. A new one is given a
  * character no alias in the file uses, from the accented letters on, and

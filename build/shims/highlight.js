@@ -14,11 +14,9 @@
 
 import hljs from 'highlight.js/lib/common';
 import { NAMES, NEEDS, LOAD } from 'reader:highlight';
+import { fenceNames } from '../fences.js';
 
 export default hljs;
-
-// A fence's opening line, in a list or a quote too: its language.
-const FENCE = /^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)*(?:`{3,}|~{3,})[ \t]*([^\s{`]+)/gm;
 
 const loading = new Map();
 
@@ -38,7 +36,7 @@ export function languagesIn(src) {
     names.add(name);
     (NEEDS[name] ?? []).forEach(add);
   };
-  for (const m of String(src).matchAll(FENCE)) add(NAMES[m[1].toLowerCase()]);
+  for (const name of fenceNames(src)) add(NAMES[name]);
   return [...names];
 }
 

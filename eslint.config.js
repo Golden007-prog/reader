@@ -141,13 +141,14 @@ export default [
     languageOptions: { sourceType: 'module', globals: globals.node },
   },
   // The browser bundle's build, which runs in Node, and its shims of Node's
-  // modules, which run in the browser in their place (build/index.js).
+  // modules, which run in the browser in their place (build/index.js), and
+  // a review copy's own script (build/review.js).
   {
     files: ['build/*.js'],
     languageOptions: { sourceType: 'module', globals: globals.node },
   },
   {
-    files: ['build/shims/*.js'],
+    files: ['build/shims/*.js', 'build/fences.js', 'build/review.js'],
     languageOptions: { sourceType: 'module', globals: globals.browser },
   },
   // The review skills' scripts; browse.mjs also hands functions to the page it drives.

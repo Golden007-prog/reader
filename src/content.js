@@ -19,6 +19,8 @@
  *   extract(rel, opts)         new files from parts of one, written with what's left
  *   unextract(rel, opts)       and put back, if neither has changed since
  *   resolve(rel)               absolute path, or a PathError
+ *   own(abs)                   a path in reader's own .reader folder, refusing a link along it:
+ *                              `backupRoot`, `trashRoot`, and `reviewsRoot`, the review copies sent (src/review.js)
  *
  * Paths crossing this boundary are always root-relative with `/` separators.
  */
@@ -58,6 +60,7 @@ export function createContent(rootDir) {
   const root = fs.realpathSync(rootDir);
   const backupRoot = path.join(root, STATE_DIR, 'backups');
   const trashRoot = path.join(root, STATE_DIR, 'trash');
+  const reviewsRoot = path.join(root, STATE_DIR, 'reviews');
 
   const inside = (abs) => abs === root || abs.startsWith(root + path.sep);
   const toRel = (abs) => path.relative(root, abs).split(path.sep).join('/');
@@ -578,7 +581,7 @@ export function createContent(rootDir) {
   return { root, resolve, list, dated, read, write, create, branch,
     startable: (day, files = dated()) => startable(files, day),
     startFrom,
-    startDay, copyFrom, copy, promote, rename, trash, restore, extract, unextract, statFile, backupRoot, trashRoot };
+    startDay, copyFrom, copy, promote, rename, trash, restore, extract, unextract, statFile, backupRoot, trashRoot, reviewsRoot, own };
 }
 
 function pad(n, w = 2) {
