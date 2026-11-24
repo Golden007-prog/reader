@@ -46,7 +46,7 @@ tab. `--port` asks for one port exactly.
 
 ```console
 $ reader [dir] [--port 8734] [--frame-port 8735] [--no-browser] [--open <file>] [--day-starts 04:00]
-         [--host <address>] [--allow-host <name>]... [--tailscale]
+         [--host <address>] [--allow-host <name>]... [--review-host <name>]... [--tailscale]
 $ reader export <file>... [--out <file>] [--no-draw]
 $ reader --version
 ```
@@ -87,6 +87,19 @@ does unless named. There is no sign-in: whoever can reach
 the machine can read and write `dir`, so the network is the boundary. Keep
 it to one you trust, such as a tailnet, or put a proxy that signs people in
 in front of it.
+
+A reviewer you send a [review copy](exporting.md#sent-straight-back) to
+needs to reach only where it sends their review back, not your files.
+`--review-host` names what they reach this machine by: a request addressed
+to that name reaches that one address and nothing else in reader, and is
+refused everywhere else as a name not given is. It may be an origin instead,
+`https://review.example.com`, for a proxy in front of reader that passes on
+the name it was asked by. It can't be a loopback name, or one given to
+`--allow-host` or answered to by `--host` or `--tailscale`: those reach all
+of reader, its review endpoint too, as they always have. A copy sent from a
+reader with a `--review-host` sends its review to the first one; without,
+to the name you have reader open by, or else the first other name it
+answers to.
 
 If this machine is on a tailnet, `--tailscale` does that for you without
 listening anywhere but `127.0.0.1`:

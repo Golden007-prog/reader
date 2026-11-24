@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- *   reader <dir> [--port 8734] [--frame-port 8735] [--no-browser] [--open <file>] [--day-starts 04:00] [--host <address> --allow-host <name>] [--tailscale]
+ *   reader <dir> [--port 8734] [--frame-port 8735] [--no-browser] [--open <file>] [--day-starts 04:00] [--host <address> --allow-host <name>] [--review-host <name>] [--tailscale]
  *   reader export <file>... [--out <file>] [--no-draw]
  *   reader --version
  *
@@ -19,7 +19,8 @@ import { addressOf } from '../static/app/address.js';
 
 const USAGE = `usage: reader <dir> [--port 8734] [--frame-port 8735] [--no-browser]
                      [--open <file>] [--day-starts <time>]
-                     [--host <addr> --allow-host <name>] [--tailscale]
+                     [--host <addr> --allow-host <name>] [--review-host <name>]
+                     [--tailscale]
        reader export <file>... [--out <file>] [--no-draw]
        reader --version
 
@@ -40,6 +41,10 @@ const USAGE = `usage: reader <dir> [--port 8734] [--frame-port 8735] [--no-brows
   --allow-host <name>
                  a name or address other devices reach this machine by, as
                  the browser will send it; repeat for more than one
+  --review-host <name>
+                 a name or origin (https://name) a reviewer reaches this
+                 machine by, which reaches nothing but where a review copy
+                 sends its review back; repeat for more than one
   --tailscale    share both ports on this machine's tailnet as well, with
                  tailscale serve, at its tailnet name; taken off again when
                  reader stops. There is no sign-in: anyone on the tailnet
@@ -49,7 +54,7 @@ const USAGE = `usage: reader <dir> [--port 8734] [--frame-port 8735] [--no-brows
 `;
 
 function parseArgs(argv) {
-  const opts = { dir: null, port: null, framePort: null, browser: true, open: null, host: '127.0.0.1', allowHosts: [], dayStarts: 0, tailscale: false };
+  const opts = { dir: null, port: null, framePort: null, browser: true, open: null, host: '127.0.0.1', allowHosts: [], reviewHosts: [], dayStarts: 0, tailscale: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '-h' || a === '--help') {
@@ -74,10 +79,11 @@ function parseArgs(argv) {
       opts.browser = false;
     } else if (a === '--open') {
       opts.open = argv[++i];
-    } else if (a === '--host' || a === '--allow-host') {
+    } else if (a === '--host' || a === '--allow-host' || a === '--review-host') {
       const value = argv[++i];
       if (!value || value.startsWith('-')) fail(`${a} needs a value`);
       if (a === '--host') opts.host = value;
+      else if (a === '--review-host') opts.reviewHosts.push(value);
       else opts.allowHosts.push(value);
     } else if (a === '--day-starts' || a.startsWith('--day-starts=')) {
       opts.dayStarts = dayStart(a === '--day-starts' ? argv[++i] : a.slice('--day-starts='.length));
@@ -162,10 +168,15 @@ if (opts.tailscale) {
 // browser checks pass, so it isn't in the usage: `$reader/…` links open
 // reader's own files (gh-263); and, from `npm run dev` alone, which says so in
 // READER_RESTARTS, the page notices when it's started again (gh-208).
-const made = createServer({
-  root: dir, allowHosts, dayStarts: opts.dayStarts,
-  dev: Boolean(opts.dev), restarts: Boolean(opts.dev) && process.env.READER_RESTARTS === '1',
-});
+let made;
+try {
+  made = createServer({
+    root: dir, allowHosts, reviewHosts: opts.reviewHosts, dayStarts: opts.dayStarts,
+    dev: Boolean(opts.dev), restarts: Boolean(opts.dev) && process.env.READER_RESTARTS === '1',
+  });
+} catch (err) {
+  fail(`--review-host: ${err.message}`);
+}
 const { server, content } = made;
 
 // Without --port, count up from 8734 so each directory gets its own instance
@@ -221,6 +232,7 @@ server.on('listening', async () => {
   console.log(`  ${count} file${count === 1 ? '' : 's'}`);
   console.log(`  ${url}`);
   for (const name of opts.allowHosts) console.log(`  http://${name}:${port}/${address}`);
+  for (const name of opts.reviewHosts) console.log(`  ${name.includes('://') ? name : `http://${name}:${port}`}, for reviews sent back, and nothing else`);
   if (tailnet) {
     console.log(`  http://${tailnet.dns}:${port}/${address}`);
     console.log(`\n  shared on your tailnet with no sign-in: anyone on it can read and`);
