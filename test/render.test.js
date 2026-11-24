@@ -23,8 +23,9 @@ test('with lines, each block names the line of the file it came from', () => {
   assert.match(body, /<h1 id="head" data-line="3">Head<\/h1>/);
   assert.match(body, /<p data-line="7">para<\/p>/);
   assert.match(body, /<ul data-line="9">\n<li data-line="9">one<\/li>\n<li data-line="10">two<\/li>/);
-  assert.match(body, /<div class="gm-aside-cell" role="note">\n<details class="gm-thread" open>\n<summary[^>]*>an aside<\/summary>/);
-  assert.doesNotMatch(render(src).body, /data-line/);
+  // An aside's cell names its own first line, for a reply to it (gh-320).
+  assert.match(body, /<div class="gm-aside-cell" role="note" data-thread="5">\n<details class="gm-thread" open>\n<summary[^>]*>an aside<\/summary>/);
+  assert.doesNotMatch(render(src).body, /data-line|data-thread/);
 });
 
 test('with lines, an image alone in a paragraph is still a figure, on its line', () => {
@@ -178,10 +179,10 @@ function drawingOf(options) {
 }
 
 test('a page says on env.drawing what it is drawn for, and whether it is a whole file or a part (gh-283)', () => {
-  assert.deepEqual(drawingOf(), { drawing: { for: 'preview', what: 'file' }, lines: false });
-  assert.deepEqual(drawingOf({ lines: true }), { drawing: { for: 'preview', what: 'file' }, lines: false });
-  assert.deepEqual(drawingOf({ for: 'export' }).drawing, { for: 'export', what: 'file' });
-  assert.deepEqual(drawingOf({ for: 'present', layout: 'slide' }).drawing, { for: 'present', what: 'part' });
-  assert.deepEqual(drawingOf({ for: 'export', layout: 'part' }).drawing, { for: 'export', what: 'part' });
+  assert.deepEqual(drawingOf(), { drawing: { for: 'preview', what: 'file', lines: false }, lines: false });
+  assert.deepEqual(drawingOf({ lines: true }), { drawing: { for: 'preview', what: 'file', lines: true }, lines: false }, 'with its lines, for a script on the page to write by (gh-320)');
+  assert.deepEqual(drawingOf({ for: 'export' }).drawing, { for: 'export', what: 'file', lines: false });
+  assert.deepEqual(drawingOf({ for: 'present', layout: 'slide' }).drawing, { for: 'present', what: 'part', lines: false });
+  assert.deepEqual(drawingOf({ for: 'export', layout: 'part' }).drawing, { for: 'export', what: 'part', lines: false });
   assert.throws(() => render('x\n', { for: 'print' }), /drawn for one of preview, present, export, not print/);
 });

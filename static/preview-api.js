@@ -4,11 +4,13 @@
  * puzzle. Loaded before them; static/preview.js, loaded after, puts the
  * rendered document in place and calls the hooks.
  *
- *   Preview.edit(edits, { undo, drawn })
+ *   Preview.edit(edits, { undo, drawn, worked })
  *     Edits to the file go up as lines to replace: lines `from` up to `to`,
  *     which read `before`, become `after` (see edits.js). `undo` asks for
  *     the edit to go on the editor's undo stack; `drawn` says the page
- *     already shows it, so it needn't be rendered again. Edits asked for
+ *     already shows it, so it needn't be rendered again; `worked: false`
+ *     that it's written, as an aside is, not the page's inputs worked, so
+ *     a page past its time still takes it (gh-320). Edits asked for
  *     while one click or key is handled are held to the end of the turn (a
  *     microtask) and go up together, those with the same options as one
  *     edit and one undo. So features that answer the same click (a step
@@ -99,6 +101,12 @@
  *     Sends `message` to the app; on a page of its own, sends it to the
  *     window as `preview:up` instead, its `detail` the message, for a
  *     script of the page's to hear.
+ *
+ *   Preview.source, Preview.writer
+ *     The file as the app's editor holds it, set by each render, for what
+ *     writes into it by more than a line it was drawn from (an aside,
+ *     gh-320), or null where the app sends none (a page of its own); and
+ *     who's writing, the first word of their `git config user.name`, or ''.
  *
  *   Preview.deck
  *     Whether a slide is showing, when clicks and keys drive the deck.
@@ -283,6 +291,8 @@
     up,
     deck: false,
     address: {},
+    source: null,
+    writer: '',
     // Minutes after midnight that the day starts, as the server's
     // `--day-starts` says, sent with each page.
     dayStarts: 0,

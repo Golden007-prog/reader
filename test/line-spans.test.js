@@ -79,8 +79,9 @@ test('the page reads and copies as before: the same blocks, the same text, nothi
   for (const span of marked.querySelectorAll('span[data-line]')) {
     assert.deepEqual(span.getAttributeNames(), ['data-line'], 'only its line: no role, label or style');
   }
-  // With every line's span taken away, the page is as it was.
-  const unwrapped = marked.innerHTML.replace(/<span data-line="\d+">|<\/span>/g, '');
+  // With every line's span taken away, and what the composer reads, which
+  // says nothing (gh-320), the page is as it was.
+  const unwrapped = marked.innerHTML.replace(/<span class="gm-compose-key" hidden="" data-key="[^"]*"><\/span>/, '').replace(/ data-thread="\d+"/g, '').replace(/<span data-line="\d+">|<\/span>/g, '');
   assert.equal(unwrapped.replace(/ data-line="\d+"/g, ''), plain.innerHTML.replace(/<\/span>/g, '').replace(/ data-line="\d+"/g, ''));
 });
 

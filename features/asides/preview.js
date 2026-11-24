@@ -7,7 +7,8 @@
  * its words (a page too narrow for the margin) gets no line: it names the
  * words at its start. A thread's Resolve button writes its aside's `[x]`
  * (gh-199). The legend's chips filter the asides by who and what about,
- * dimming the rest, as the address keeps it (gh-21). Runs in the preview
+ * dimming the rest, as the address keeps it (gh-21). And the composer
+ * writes one from the page (gh-320), in Work and Edit. Runs in the preview
  * frame.
  */
 (() => {
@@ -257,4 +258,415 @@
     Preview.setAddress({ ...Preview.address, by: f.by.join(''), about: f.about.join('') });
     if (clear) document.querySelector('.gm-legend button[data-filter]')?.focus();
   });
+
+  // The composer (gh-320): an aside written from the page, in Work and
+  // Edit, a page past its time too, as it's about the record and changes
+  // nothing in it; not on a slide. Beside the line the pointer is level
+  // with, the selection is in or the keyboard is on, a button opens it,
+  // about that line, or about the words selected in it, with a way to mark
+  // them; a thread's Reply opens it for a reply. What it makes is an aside
+  // record, `{ line, alias, topics, words, nth, style, reply, text }`, as
+  // `writeAside` takes it (write.js), and it gives that to the page's sink,
+  // whatever keeps asides there: it knows nothing of files. Who's writing
+  // is a name, and the reviewer the front matter declares by it writes it,
+  // or, with none, the writer's own voice, `~`. The topics the page
+  // declares can be picked, and the ways to mark words are the page's own
+  // to say (`.gm-compose-key`, index.js).
+  //
+  //   Asides.setUp({ sink, me })
+  //     `sink(record)` keeps an aside, and may return a promise: one that's
+  //     refused says why, in the composer, which stays open. `me` is who's
+  //     writing, a name or a function giving one. With no sink, there's no
+  //     composer. A page of its own sets its own (a review copy, #68).
+  //
+  //   Asides.intoFile(load)
+  //     reader's own sink: the record written into the file as the app's
+  //     editor holds it (`Preview.source`), by `writeAside` from what
+  //     `load()` gives, and sent as one edit that inserts its lines, from
+  //     the line it goes under, which it's checked against, as a tick is,
+  //     with one undo. Set up for the page in the app.
+  const composing = { sink: null, me: () => '' };
+  const lineNo = (el) => (el.dataset.line != null ? Number(el.dataset.line) : null);
+  const SPEAKER_LINE = '.gm-speaker [data-line]';
+  /** What the page says can go in an aside: `{ reviewers, topics, styles }`, or null. */
+  function keyOf() {
+    const el = document.querySelector('.gm-compose-key');
+    try {
+      return el ? JSON.parse(el.dataset.key) : null;
+    } catch {
+      return null;
+    }
+  }
+  /** Whether an aside can be written here, now. */
+  const can = () => Boolean(composing.sink) && !Preview.deck && Boolean(keyOf());
+  /** The reviewer who's writing, as the page declares them, or null for the writer's own voice. */
+  function voice(key) {
+    const me = String(composing.me() ?? '').trim().toLowerCase();
+    return (me && key.reviewers.find((r) => r.name.trim().toLowerCase() === me)) || null;
+  }
+  /** A line an aside can be about: a line of the text, not of code, nor anything in the margin. */
+  const aboutable = (el) => el?.matches?.(SPEAKER_LINE) && !el.closest('pre, .gm-asides, .gm-masthead');
+  const lineAt = (node) => {
+    const el = (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.('[data-line]');
+    return aboutable(el) ? el : null;
+  };
+
+  // The button beside a line, one on the page, in the margin of the line's
+  // row so the keyboard comes to it after the row's own controls.
+  let add = null;
+  let target = null;   // { el, line, words, nth }
+  function button() {
+    if (add?.isConnected) return add;
+    add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'gm-compose-add';
+    // Pressing it keeps the selection it's about.
+    add.addEventListener('pointerdown', (e) => e.preventDefault());
+    add.addEventListener('mousedown', (e) => e.preventDefault());
+    add.addEventListener('click', () => { if (target) open({ ...target, reply: false }); });
+    return add;
+  }
+  /** The row's margin cell, where what's beside a line goes. */
+  const marginOf = (el) => el.closest('.gm-pair')?.children[1] ?? null;
+  /**
+   * Sets `node` level with `el`'s line (its row at `y`, if it wraps), in
+   * the page's own units, as a slide is scaled: `{ gutter, margin }`, where
+   * the text's column ends and where the margin's starts, from the left of
+   * what `node` is placed in, and whether the margin is beside the text, or
+   * under it, on a narrow page.
+   */
+  function placeBy(node, el, y) {
+    const parent = node.offsetParent ?? document.body;
+    const box = parent.getBoundingClientRect();
+    const scale = box.width / (parent.offsetWidth || box.width) || 1;
+    const rects = [...el.getClientRects()];
+    const r = (y != null && rects.find((x) => x.top <= y && y < x.bottom)) || rects[0] || el.getBoundingClientRect();
+    const speaker = el.closest('.gm-speaker')?.getBoundingClientRect() ?? r;
+    const margin = marginOf(el)?.getBoundingClientRect() ?? speaker;
+    node.style.top = `${(r.top - box.top) / scale + parent.scrollTop}px`;
+    const width = parent.clientWidth || box.width / scale;
+    return {
+      gutter: Math.max(0, Math.min((speaker.right - box.left) / scale + 4, width - 28)),
+      margin: (margin.left - box.left) / scale,
+      marginWidth: margin.width / scale,
+      width,
+      beside: margin.left >= speaker.right - 1,
+    };
+  }
+  /** Puts the button beside `el`'s line, about `words` in it when some are chosen. */
+  function aim(el, { words = null, nth = null, y = null, on = true } = {}) {
+    if (!can() || !el) return hide();
+    const margin = marginOf(el);
+    if (!margin) return hide();
+    const b = button();
+    if (b.parentElement !== margin) margin.prepend(b);
+    target = { el, line: lineNo(el), words, nth };
+    b.hidden = false;
+    b.classList.toggle('gm-on', on);
+    b.setAttribute('aria-label', words ? `Write an aside about “${words}”` : 'Write an aside about this line');
+    b.title = b.getAttribute('aria-label');
+    b.style.left = `${placeBy(b, el, y).gutter}px`;
+  }
+  // Out of sight till the pointer's near, though the keyboard still finds it.
+  function hide() {
+    add?.classList.remove('gm-on');
+  }
+  // Not while it has the keyboard, or the composer is open: what it's about stays put.
+  const steady = () => document.activeElement === add || Boolean(form?.isConnected);
+
+  document.addEventListener('pointermove', (e) => {
+    if (steady() || !can() || e.target.closest?.('.gm-compose-add')) return;
+    const pair = e.target.closest?.('.gm-pair');
+    if (!pair || !pair.closest('.gm-doc')) return hide();
+    // On the line, or level with it from the margin.
+    let el = lineAt(e.target);
+    if (!el) {
+      const lines = [...pair.querySelectorAll(SPEAKER_LINE)].filter(aboutable);
+      el = lines.filter((l) => [...l.getClientRects()].some((r) => r.top <= e.clientY && e.clientY < r.bottom)).at(-1) ?? null;
+    }
+    if (el && (el !== target?.el || !add?.classList.contains('gm-on'))) aim(el, { y: e.clientY });
+  });
+  // The keyboard on a line's control brings the button to that line.
+  document.addEventListener('focusin', (e) => {
+    if (steady() || e.target === add) return;
+    const el = lineAt(e.target);
+    if (el) aim(el);
+  });
+  // Words selected in one line: the aside is about them.
+  document.addEventListener('selectionchange', () => {
+    if (form?.isConnected || !can()) return;
+    const chosen = selected();
+    if (chosen) aim(chosen.el, chosen);
+    else if (target?.words) aim(target.el);
+  });
+  /** The words selected in one line, which of them they are there, and the line: or null. */
+  function selected() {
+    const sel = document.getSelection?.();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+    const range = sel.getRangeAt(0);
+    const el = lineAt(range.startContainer);
+    if (!el || lineAt(range.endContainer) !== el) return null;
+    const words = sel.toString().trim();
+    if (!words || /\n/.test(words)) return null;
+    // Which of those words in the line: counted to where the selection starts.
+    const before = document.createRange();
+    before.setStart(el, 0);
+    before.setEnd(range.startContainer, range.startOffset);
+    const upTo = before.toString().length + (sel.toString().length - sel.toString().trimStart().length);
+    const text = el.textContent;
+    let nth = 0;
+    for (let i = text.indexOf(words); i !== -1 && i <= upTo; i = text.indexOf(words, i + 1)) nth++;
+    return { el, words, nth: Math.max(nth, 1) };
+  }
+
+  // The composer itself, under the line in its margin, or under the thread.
+  let form = null;
+  let opened = null;   // what it's about, `{ line, words, nth, reply }`, and where it came from
+  function open(about, kept = {}) {
+    close({ focus: false });
+    const key = keyOf();
+    if (!key || !can()) return;
+    const who = voice(key);
+    opened = about;
+    // Not a <form>: the frame's sandbox submits none, so Write does it.
+    form = document.createElement('div');
+    form.className = 'gm-composer';
+    form.setAttribute('role', 'form');
+    form.setAttribute('aria-label', about.reply ? 'Reply' : 'Aside');
+    const what = about.reply ? 'Reply' : about.words ? `About “${about.words}”` : 'Aside';
+    const head = document.createElement('p');
+    head.className = 'gm-compose-head';
+    head.textContent = `${what}, ${who ? `as ${who.name}` : 'your own'}`;
+    form.append(head);
+    // The topics it can be about, each a toggle.
+    if (key.topics.length) {
+      const topics = document.createElement('div');
+      topics.className = 'gm-compose-topics';
+      topics.setAttribute('role', 'group');
+      topics.setAttribute('aria-label', 'About');
+      for (const t of key.topics) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.alias = t.alias;
+        b.textContent = t.name;
+        b.setAttribute('aria-pressed', String((kept.topics ?? []).includes(t.alias)));
+        b.addEventListener('click', () => b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')));
+        topics.append(b);
+      }
+      form.append(topics);
+    }
+    // How to mark the words, when it's about some.
+    if (about.words) {
+      const label = document.createElement('label');
+      label.className = 'gm-compose-style';
+      label.append('Mark them ');
+      const pick = document.createElement('select');
+      pick.name = 'style';
+      for (const [value, name] of [['', 'as the topic does'], ...key.styles.map((st) => [st, st])]) {
+        pick.append(Object.assign(document.createElement('option'), { value, textContent: name }));
+      }
+      pick.value = kept.style ?? '';
+      label.append(pick);
+      form.append(label);
+    }
+    const text = document.createElement('textarea');
+    text.name = 'text';
+    text.rows = 3;
+    text.setAttribute('aria-label', about.reply ? 'Reply' : 'Aside');
+    text.value = kept.text ?? '';
+    form.append(text);
+    const said = document.createElement('p');
+    said.className = 'gm-compose-error';
+    said.setAttribute('role', 'alert');
+    said.hidden = true;
+    form.append(said);
+    const actions = document.createElement('div');
+    actions.className = 'gm-compose-actions';
+    const write = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Write', className: 'gm-compose-write' });
+    write.addEventListener('click', () => submit());
+    const cancel = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Cancel', className: 'gm-compose-cancel' });
+    cancel.addEventListener('click', () => close());
+    actions.append(write, cancel);
+    form.append(actions);
+
+    form.addEventListener('keydown', (e) => {
+      // Its own keys, not the app's: Esc closes it, rather than leaving Work.
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+      } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        e.stopPropagation();
+        submit();
+      }
+    });
+
+    const margin = about.reply ? about.cell.parentElement : marginOf(about.el);
+    if (!margin) return void (form = null);
+    if (about.reply) about.cell.after(form);
+    else margin.prepend(form);
+    // Level with its line, over the margin, where the margin's beside the
+    // text; under the line, in the margin's place, where it isn't.
+    if (!about.reply) {
+      form.classList.add('gm-compose-beside');
+      const at = placeBy(form, about.el);
+      if (at.beside) {
+        // As wide as the margin, or a little wider, and kept on the page.
+        const width = Math.min(Math.max(at.marginWidth, 224), at.width);
+        form.style.width = `${width}px`;
+        form.style.left = `${Math.max(0, Math.min(at.margin, at.width - width))}px`;
+      } else {
+        form.classList.remove('gm-compose-beside');
+      }
+      // The button it came from is under it, out of sight till it's closed.
+      add?.classList.remove('gm-on');
+    }
+    text.focus({ preventScroll: true });
+  }
+
+  /** The record the composer says, as `writeAside` takes it. */
+  function record() {
+    const key = keyOf();
+    const who = voice(key);
+    const topics = [...form.querySelectorAll('.gm-compose-topics button[aria-pressed="true"]')].map((b) => b.dataset.alias);
+    const style = form.querySelector('select[name="style"]')?.value || undefined;
+    const r = { line: opened.line, alias: who?.alias ?? '', topics, reply: Boolean(opened.reply), text: form.querySelector('textarea').value };
+    if (opened.words && !opened.reply) {
+      r.words = opened.words;
+      if (opened.nth > 1) r.nth = opened.nth;
+      if (style) r.style = style;
+    }
+    return r;
+  }
+
+  async function submit() {
+    if (!form) return;
+    const said = form.querySelector('.gm-compose-error');
+    const r = record();
+    if (!r.text.trim()) {
+      said.textContent = 'Write something first.';
+      said.hidden = false;
+      return;
+    }
+    const mine = form;
+    try {
+      await composing.sink(r);
+    } catch (err) {
+      if (form !== mine) return;
+      said.textContent = err?.message || String(err);
+      said.hidden = false;
+      return;
+    }
+    if (form === mine) close();
+  }
+
+  function close({ focus = true } = {}) {
+    if (!form) return;
+    const from = opened;
+    form.remove();
+    form = null;
+    opened = null;
+    if (!focus) return;
+    // The keyboard goes back to what opened it.
+    const back = from?.reply ? from.cell.querySelector('.gm-reply-add') : add;
+    if (back?.isConnected) back.focus({ preventScroll: true });
+  }
+
+  // A thread's Reply, at its end, once there's a composer.
+  function replies() {
+    for (const cell of document.querySelectorAll('.gm-aside-cell[data-thread]')) {
+      const has = cell.querySelector('.gm-reply-add');
+      if (!can()) {
+        has?.remove();
+        continue;
+      }
+      if (has) continue;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'gm-reply-add';
+      // Its word drawn, not written, so the thread reads and copies as it did.
+      b.setAttribute('aria-label', 'Reply');
+      // After the thread, not in it, so it's not taken for more to fold.
+      cell.append(b);
+    }
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest?.('button.gm-reply-add');
+    if (!b || !can()) return;
+    e.preventDefault();
+    const cell = b.closest('.gm-aside-cell');
+    open({ line: Number(cell.dataset.thread), reply: true, cell });
+  });
+
+  function setUp() {
+    replies();
+    if (!can()) {
+      close({ focus: false });
+      add?.remove();
+      return;
+    }
+    // Somewhere for the keyboard to find it from the start: the first line.
+    if (!add?.isConnected) aim([...document.querySelectorAll(SPEAKER_LINE)].find(aboutable), { on: false });
+  }
+
+  // What's being written is kept over a render, and opened again where
+  // it was, if its line is still there.
+  Preview.register({
+    keep() {
+      if (!form) return null;
+      const r = record();
+      return { about: { ...opened, el: null, cell: null }, text: r.text, topics: r.topics, style: r.style };
+    },
+    restore(root, kept) {
+      form = null;
+      setUp();
+      if (!kept || !can()) return;
+      const { about } = kept;
+      if (about.reply) {
+        const cell = document.querySelector(`.gm-aside-cell[data-thread="${about.line}"]`);
+        if (cell) open({ ...about, cell }, kept);
+      } else {
+        // The innermost with that line: a paragraph's line, not the paragraph.
+        const el = [...document.querySelectorAll(SPEAKER_LINE)].filter((n) => aboutable(n) && lineNo(n) === about.line).at(-1);
+        if (el) open({ ...about, el }, kept);
+      }
+    },
+  });
+
+  /** reader's own sink: the record written into the file, as one edit. */
+  function intoFile(load) {
+    return async (r) => {
+      const src = Preview.source;
+      if (typeof src !== 'string') throw new Error('There’s no file here to write it into');
+      const { writeAside } = await load();
+      const was = src.split(/\r?\n/);
+      const now = writeAside(src, r).split(/\r?\n/);
+      // Where it went in: the one stretch of lines it added, under the line before.
+      let at = 0;
+      while (at < was.length && was[at] === now[at]) at++;
+      if (at < 1) throw new Error('An aside goes under a line');
+      const added = now.slice(at, at + now.length - was.length);
+      Preview.edit([{ from: at - 1, to: at, before: [was[at - 1]], after: [was[at - 1], ...added] }], { undo: true, worked: false });
+    };
+  }
+
+  window.Asides = {
+    setUp({ sink = null, me = '' } = {}) {
+      composing.sink = typeof sink === 'function' ? sink : null;
+      composing.me = typeof me === 'function' ? me : () => me;
+      setUp();
+    },
+    intoFile,
+  };
+  // In the app, an aside goes into the file, in the voice of whoever's
+  // writing there. The writer is loaded as a lazy script is, from the
+  // frame's own location (CONTRIBUTING.md).
+  if (!Preview.alone) {
+    window.Asides.setUp({
+      sink: intoFile(() => import(new URL('/features/asides/write.js', location.href).href)),
+      me: () => Preview.writer,
+    });
+  }
+  window.addEventListener('preview:workable', setUp);
 })();

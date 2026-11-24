@@ -1,0 +1,230 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { render, makeRenderer } from '../../src/render.js';
+import { slides } from '../../src/slides.js';
+import { FEATURES } from '../index.js';
+import { withEdits } from '../../static/edits.js';
+import { readAsides } from './write.js';
+import { preview, settle } from '../../test/dom.js';
+
+// The composer (gh-320): an aside written from the page, beside its line.
+const DOC = `---
+reviewer #: Josh
+topic c: Coherence
+---
+
+Every ticked item can use up an ingredient.
+It says which ingredient, and how much.
+
+Two.
+~# What about two?
+`;
+const LINES = DOC.split('\n');
+const at = (start) => LINES.findIndex((l) => l.startsWith(start));
+
+/**
+ * The preview frame showing `markdown` as the app draws it, with its lines,
+ * its source and who's writing; its asides kept by reader's own sink,
+ * which loads the writer here as the frame would from its own origin.
+ */
+function page(markdown = DOC, { writer = 'Josh', working = true, sink, features } = {}) {
+  const p = preview(features ? { features } : {});
+  const { Asides } = p.window;
+  if (Asides) Asides.setUp({ sink: sink ?? Asides.intoFile(() => import('./write.js')), me: () => p.window.Preview.writer });
+  const show = (md = markdown, m = {}) => p.show((features ? makeRenderer(features) : render)(md, { lines: true }).body, { source: md, writer, working, ...m });
+  show();
+  const $ = (sel) => p.document.querySelector(sel);
+  const $$ = (sel) => [...p.document.querySelectorAll(sel)];
+  const click = (node) => node.dispatchEvent(new p.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+  const line = (n) => $$(`.gm-speaker [data-line="${n}"]`).at(-1);
+  /** The pointer level with line `n`, then the button beside it pressed. */
+  const beside = (n) => {
+    line(n).dispatchEvent(new p.window.PointerEvent('pointermove', { bubbles: true, clientY: 0 }));
+    click($('.gm-compose-add'));
+    return $('div.gm-composer');
+  };
+  /** `text` written in the open composer, and Write pressed. */
+  const write = async (text) => {
+    const form = $('div.gm-composer');
+    form.querySelector('textarea').value = text;
+    form.querySelector('button.gm-compose-write').click();
+    // The writer loaded, then the edit sent at the end of its turn.
+    for (let i = 0; i < 5; i++) await settle();
+  };
+  const edits = () => p.posted.splice(0).filter((m) => m.type === 'edit');
+  return { ...p, show, $, $$, click, line, beside, write, edits };
+}
+
+/** The file with what the page sent made, and its asides as the parser reads them. */
+function written(src, sent) {
+  assert.equal(sent.length, 1, 'one edit');
+  const [edit] = sent;
+  assert.equal(edit.undo, true, 'one undo takes it back');
+  assert.equal(edit.worked, false, 'written, not the page worked: a closed page still takes it');
+  assert.equal(edit.edits.length, 1);
+  const [e] = edit.edits;
+  assert.equal(e.to, e.from + 1, 'checked against the line it goes under');
+  assert.deepEqual(e.after.slice(0, 1), e.before, 'which it keeps, the aside inserted under it');
+  const out = withEdits(src, edit.edits);
+  return { out, asides: readAsides(out), added: e.after.slice(1) };
+}
+
+for (const working of [true, false]) {
+  const mode = working ? 'Work' : 'Edit';
+
+  test(`in ${mode}, an aside written beside a line goes into the file under it, in the voice of the reviewer who's writing, as one edit and one undo`, async () => {
+    const p = page(DOC, { working });
+    const n = at('It says which');
+    const form = p.beside(n);
+    assert.ok(form, 'the composer opens');
+    assert.match(form.querySelector('.gm-compose-head').textContent, /as Josh/);
+    await p.write('Which one?\n\nAnd **how** much?');
+    const { added, asides } = written(DOC, p.edits());
+    assert.deepEqual(added, ['~# Which one?', '~#', '~# And **how** much?']);
+    const mine = asides.find((a) => a.anchor - 1 === n);
+    assert.equal(mine.by.who.name, 'Josh');
+    assert.equal(mine.text, 'Which one?\n\nAnd **how** much?');
+    assert.equal(p.$('div.gm-composer'), null, 'and closes');
+  });
+
+  test(`in ${mode}, an aside about words selected in the line marks them, in the style picked, about a topic picked`, async () => {
+    const p = page(DOC, { working });
+    const n = at('It says which');
+    // "ingredient" selected in the line, the only one there.
+    const span = p.line(n);
+    const textNode = span.firstChild;
+    const from = textNode.textContent.indexOf('ingredient');
+    const range = p.document.createRange();
+    range.setStart(textNode, from);
+    range.setEnd(textNode, from + 'ingredient'.length);
+    p.document.getSelection().removeAllRanges();
+    p.document.getSelection().addRange(range);
+    p.document.dispatchEvent(new p.window.Event('selectionchange'));
+    const add = p.$('.gm-compose-add');
+    assert.equal(add.getAttribute('aria-label'), 'Write an aside about “ingredient”');
+    p.click(add);
+    const form = p.$('div.gm-composer');
+    form.querySelector('select[name="style"]').value = 'circle';
+    p.click([...form.querySelectorAll('.gm-compose-topics button')].find((b) => b.textContent === 'Coherence'));
+    await p.write('Named twice.');
+    const { added, asides } = written(DOC, p.edits());
+    assert.deepEqual(added, ['~#c[ingredient]{circle} Named twice.']);
+    const mine = asides.find((a) => a.anchor - 1 === n);
+    assert.deepEqual(mine.by.topics.map((t) => t.name), ['Coherence']);
+    assert.deepEqual({ ...mine.select }, { text: 'ingredient', nth: 1, style: 'circle' });
+  });
+
+  test(`in ${mode}, a thread's Reply writes a reply in it`, async () => {
+    const p = page(DOC, { working });
+    const cell = p.$('.gm-aside-cell[data-thread]');
+    assert.equal(cell.dataset.thread, String(at('~# What about two?')));
+    p.click(cell.querySelector('button.gm-reply-add'));
+    const form = p.$('div.gm-composer');
+    assert.equal(form.getAttribute('aria-label'), 'Reply');
+    await p.write('Two is fine.');
+    const { out, asides } = written(DOC, p.edits());
+    assert.match(out, /~# What about two\?\n~~# Two is fine\.\n/);
+    const thread = asides.find((a) => a.text === 'What about two?');
+    assert.deepEqual(thread.replies.map((r) => [r.text, r.by.who.name]), [['Two is fine.', 'Josh']]);
+  });
+}
+
+test("the writer's own voice, `~`, when no reviewer the page declares has their name, or there's no name", async () => {
+  for (const writer of ['Maria', '']) {
+    const p = page(DOC, { writer });
+    assert.match(p.beside(at('Two.')).querySelector('.gm-compose-head').textContent, /your own/);
+    await p.write('Mine.');
+    const { added } = written(DOC, p.edits());
+    assert.deepEqual(added, ['~ Mine.'], writer);
+  }
+});
+
+test('the composer gives its record to whatever the page was set up with, and says why one is refused, staying open', async () => {
+  const kept = [];
+  const p = page(DOC, { sink: (r) => { kept.push(r); if (kept.length === 1) throw new Error('Not now'); } });
+  p.beside(at('Two.'));
+  await p.write('Kept elsewhere.');
+  assert.equal(p.$('.gm-compose-error').textContent, 'Not now');
+  assert.equal(p.$('.gm-compose-error').hidden, false);
+  assert.ok(p.$('div.gm-composer'), 'still open, what was written still in it');
+  await p.write('Kept elsewhere.');
+  assert.equal(p.$('div.gm-composer'), null);
+  assert.deepEqual(JSON.parse(JSON.stringify(kept[1])), { line: at('Two.'), alias: '#', topics: [], reply: false, text: 'Kept elsewhere.' });
+  assert.equal(p.edits().length, 0, "nothing's written to the file by any sink but reader's own");
+});
+
+test("an aside that would carry on the one above it, in the same voice, isn't written, and the composer says so", async () => {
+  const p = page(DOC);
+  p.beside(at('Two.'));
+  await p.write('Another.');
+  assert.match(p.$('.gm-compose-error').textContent, /would carry on the aside/);
+  assert.equal(p.edits().length, 0);
+});
+
+test('Esc closes the composer, giving the keyboard back to the button, and not the app', () => {
+  const p = page();
+  p.beside(at('Two.'));
+  p.posted.length = 0;
+  p.$('div.gm-composer textarea').dispatchEvent(new p.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  assert.equal(p.$('div.gm-composer'), null);
+  assert.equal(p.document.activeElement, p.$('.gm-compose-add'));
+  assert.equal(p.posted.filter((m) => m.type === 'key').length, 0, 'Work is not left');
+});
+
+test('what\'s being written is kept over a render, and opened again', () => {
+  const p = page();
+  p.beside(at('Two.')).querySelector('textarea').value = 'Half wr';
+  p.show();
+  assert.equal(p.$('div.gm-composer textarea').value, 'Half wr');
+});
+
+test('a page past its time still takes an aside', async () => {
+  const closed = DOC.replace('---\n\n', 'open-until: 2020-01-01\n---\n\n');
+  const p = page(closed);
+  assert.equal(p.window.Preview.closed, true);
+  p.beside(at('Every ticked') + 1);
+  await p.write('Looking back.');
+  assert.equal(p.$('.gm-compose-error')?.textContent ?? '', '');
+  const { added } = written(closed, p.edits());
+  assert.deepEqual(added, ['~# Looking back.']);
+});
+
+test('on a slide there is no composer', () => {
+  const p = preview();
+  p.window.Asides.setUp({ sink: () => {}, me: 'Josh' });
+  p.show(slides(`${DOC}\n---\n\n# Next\n`).slides[0].body, { deck: true });
+  assert.equal(p.document.querySelector('.gm-compose-add'), null);
+  assert.equal(p.document.querySelector('.gm-reply-add'), null);
+});
+
+test('without a sink, there is no composer', () => {
+  const p = page();
+  p.window.Asides.setUp({ sink: null });
+  p.show(render(DOC, { lines: true }).body, { source: DOC });
+  assert.equal(p.$('.gm-compose-add'), null);
+  assert.equal(p.$('.gm-reply-add'), null);
+});
+
+test('with asides turned off (#191), there is no composer', () => {
+  const without = FEATURES.filter((f) => f.name !== 'asides');
+  const p = page(DOC, { features: without });
+  assert.equal(p.window.Asides, undefined);
+  assert.equal(p.$('.gm-compose-add'), null);
+  assert.equal(p.$('.gm-compose-key'), null);
+  assert.equal(p.$('.gm-reply-add'), null);
+});
+
+test('everything the composer has to press takes 24 pixels square or more, drawn in the page\'s own ink and the system\'s colours', () => {
+  const css = fs.readFileSync(new URL('./asides.css', import.meta.url), 'utf8');
+  const from = css.slice(css.indexOf('the composer (gh-320)'));
+  const rule = (sel) => from.slice(from.indexOf(`${sel} {`), from.indexOf('}', from.indexOf(`${sel} {`)));
+  assert.match(rule('.gm-compose-add'), /width: 24px;[\s\S]*height: 24px;/);
+  assert.match(from, /\.gm-composer button,\n\.gm-composer select,\n\.gm-reply-add \{[^}]*min-height: 24px;[^}]*min-width: 24px;/);
+  // Every colour is one of the page's (its marks --gm-control-ink, 3:1 on
+  // --gm-paper, test/contrast.test.js), or one of the system's, forced.
+  const colours = [...from.matchAll(/(?:^|[\s;{])(?:color|background|border-color|border|outline): ([^;]+);/g)].map((m) => m[1]);
+  assert.ok(colours.length > 10);
+  for (const c of colours) assert.match(c, /var\(--gm-(?:control-ink|ink|ink-soft|paper|accent)\)|^(?:none|ButtonText|ButtonFace|Canvas|CanvasText|Highlight|HighlightText)$/, c);
+  assert.match(from, /@media \(forced-colors: active\)/);
+});

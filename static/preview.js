@@ -447,6 +447,9 @@
     Preview.address = m.address && typeof m.address === 'object' ? m.address : {};
     // When the day starts, by the server (`--day-starts`).
     Preview.dayStarts = Number(m.dayStarts) || 0;
+    // The file as the editor holds it, and who's writing (gh-320).
+    Preview.source = typeof m.source === 'string' ? m.source : null;
+    Preview.writer = typeof m.writer === 'string' ? m.writer : '';
     // What features and puzzles were in the middle of carries over.
     Preview.replace(document.body, () => {
       // Put together out of the page first, so no image is asked for

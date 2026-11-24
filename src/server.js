@@ -1,7 +1,7 @@
 /**
  * HTTP API and static files.
  *
- *   GET  /api/info             content root and name, reader's version: { label, url, release }, and when its day starts, in minutes after midnight (`--day-starts`); `dev: true` with --dev
+ *   GET  /api/info             content root and name, reader's version: { label, url, release }, when its day starts, in minutes after midnight (`--day-starts`), and who's writing, `writer`, the first word of `git config user.name` (src/writer.js); `dev: true` with --dev
  *   GET  /api/dev              under `npm run dev` only, { boot, app }: this start of the server, and the app's own files' fingerprint (src/dev.js)
  *   GET  /api/tree             listable files, newest first, each with its date; today's date; and the folders today's file could be started in
  *   GET  /api/start-day?dir=   { from, to, mtime, css, body }: the folder's latest file, drawn whole and open, to clear its answers
@@ -40,7 +40,8 @@
  *
  * The preview frames have an origin of their own, apart from the app's, which
  * serves what a frame loads and nothing else: preview.html, its scripts and
- * styles, and the scripts features draw into it (`serveFrame`). At a loopback
+ * styles, the scripts features draw into it, and the modules a feature's
+ * script imports itself, each with what it imports (`serveFrame`). At a loopback
  * name it's `frames.localhost` on the app's own port, told apart by Host:
  * another site, so another process and other cookies. Where that name can't be
  * had (Safari asks the system, which doesn't know it; the app opened by a
@@ -78,6 +79,7 @@ import { version } from './version.js';
 import { note, NOTE, NoteError } from './soundfont.js';
 import { devInfo } from './dev.js';
 import { FEATURES } from '../features/index.js';
+import { writer as askWriter } from './writer.js';
 import { READ } from '../static/app/address.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -114,7 +116,23 @@ const TYPES = {
 const FEATURES_DIR = fileURLToPath(new URL('../features/', import.meta.url));
 const served = (key) => FEATURES.flatMap((f) => [f[key] ?? []].flat())
   .map((file) => [`/features/${path.relative(FEATURES_DIR, file).split(path.sep).join('/')}`, file]);
-const FEATURE_SCRIPTS = new Map([...served('preview'), ...served('lazy')]);
+// And the modules a feature's script imports itself, `import()`ed from the
+// frames' origin (asides' writer, gh-320), with every module they import in
+// turn, each at its place in reader, `/features/source.js`, `/static/markdown.js`.
+const ROOT_DIR = fileURLToPath(new URL('../', import.meta.url));
+function moduleGraph(files) {
+  const seen = new Set();
+  const visit = (file) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const text = fs.readFileSync(file, 'utf8');
+    for (const m of text.matchAll(/^\s*(?:import|export)\b[^'"`;]*?\bfrom\s*['"](\.{1,2}\/[^'"]+)['"]/gm)) visit(path.resolve(path.dirname(file), m[1]));
+  };
+  files.forEach(visit);
+  return [...seen].map((file) => [`/${path.relative(ROOT_DIR, file).split(path.sep).join('/')}`, file]);
+}
+const FEATURE_MODULES = moduleGraph(FEATURES.flatMap((f) => [f.modules ?? []].flat()));
+const FEATURE_SCRIPTS = new Map([...served('preview'), ...served('lazy'), ...FEATURE_MODULES]);
 const PREVIEW_SCRIPTS = served('preview').map(([src]) => `<script src="${src}"></script>`).join('\n');
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
@@ -243,8 +261,10 @@ const CONTENT_SANDBOX = { 'Content-Security-Policy': 'sandbox' };
  * the preview frames' second port, listens once it does (`listenFrames`), and
  * closes with it.
  */
-export function createServer({ root, allowHosts = [], now = Date.now, dayStarts = 0, soundfont = {}, dev = false, restarts = false }) {
+export function createServer({ root, allowHosts = [], now = Date.now, dayStarts = 0, soundfont = {}, dev = false, restarts = false, writer }) {
   const content = createContent(root);
+  // Who's writing, by git, unless told (a test): asked now, not waited on.
+  const writing = writer !== undefined ? Promise.resolve(String(writer ?? '')) : askWriter(content.root);
   // reader's own folder, for `$reader/…` in dev mode only, as it says where
   // reader is installed; read, never written.
   const source = dev ? createContent(path.resolve(HERE, '..')) : null;
@@ -358,7 +378,7 @@ export function createServer({ root, allowHosts = [], now = Date.now, dayStarts 
 
     if (req.method === 'GET' || req.method === 'HEAD') {
       if (route === '/api/info') {
-        return sendJson(res, { root: content.root, name: path.basename(content.root), version: await known, dayStarts, ...(started && { dev: true }) });
+        return sendJson(res, { root: content.root, name: path.basename(content.root), version: await known, dayStarts, writer: await writing, ...(started && { dev: true }) });
       }
       if (route === '/api/dev' && started) return sendJson(res, started);
       if (route === '/api/tree') {

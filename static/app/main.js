@@ -39,6 +39,7 @@ async function init() {
   state.rootName = info.name;
   state.root = info.root;
   state.dayStarts = Number(info.dayStarts) || 0;
+  state.writer = typeof info.writer === 'string' ? info.writer : '';
   el.rootName.textContent = info.name;
   el.rootName.title = info.root;
   showVersion(info.version);

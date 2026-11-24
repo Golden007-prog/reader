@@ -70,7 +70,8 @@ export function titleOf(meta, file) {
  * `'present'`, a slide being presented, where the deck keeps the page's
  * fields shut, or `'export'`, a page that will run no script of the app's,
  * so draws nothing that would wait on one. Features read it, with whether
- * this is a whole file or a part of one (`layout`), on `env.drawing`.
+ * this is a whole file or a part of one (`layout`), and whether it's drawn
+ * with its lines, for a script on the page to write by, on `env.drawing`.
  * `background` is what's behind the page (see background.js) when it isn't
  * the front matter's to say: a slide's own, or its deck's, or null for none.
  * `fonts` is likewise the front matter that names the fonts (see fonts.js)
@@ -99,7 +100,7 @@ export function makeRenderer(features) {
 function renderWith(md, features, src, { file, read, line = 0, shared = {}, frontMatter, lines = false, background, fonts, drawn, for: purpose = 'preview', now, layout } = {}) {
   if (!PURPOSES.includes(purpose)) throw new Error(`A page is drawn for one of ${PURPOSES.join(', ')}, not ${purpose}`);
   const text = src || '';
-  const drawing = { for: purpose, what: layout && layout !== 'page' ? 'part' : 'file' };
+  const drawing = { for: purpose, what: layout && layout !== 'page' ? 'part' : 'file', lines: Boolean(lines) };
   const env = { lineBase: line, file, read, shared, frontMatter, drawn, drawing, now, [LINES]: lines };
   const tokens = md.parse(text, env);
   const meta = env.frontMatter || {};
