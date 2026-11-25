@@ -376,6 +376,9 @@
 
   document.addEventListener('pointermove', (e) => {
     if (steady() || !can() || e.target.closest?.('.gm-compose-add')) return;
+    // Words selected: the button stays with them, past the line's neighbours on the
+    // way to it, till the selection goes.
+    if (target?.words && selected()) return;
     const pair = e.target.closest?.('.gm-pair');
     if (!pair || !pair.closest('.gm-doc')) return hide();
     // On the line, or level with it from the margin.

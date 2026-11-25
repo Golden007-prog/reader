@@ -103,6 +103,10 @@ for (const working of [true, false]) {
     p.document.dispatchEvent(new p.window.Event('selectionchange'));
     const add = p.$('.gm-compose-add');
     assert.equal(add.getAttribute('aria-label'), 'Write an aside about “ingredient”');
+    // On its way to the button, the pointer crosses another line, as the next sentence on the
+    // same row is: the button stays with the words.
+    p.line(at('Two.')).dispatchEvent(new p.window.PointerEvent('pointermove', { bubbles: true, clientY: 0 }));
+    assert.equal(add.getAttribute('aria-label'), 'Write an aside about “ingredient”');
     p.click(add);
     const form = p.$('div.gm-composer');
     form.querySelector('select[name="style"]').value = 'circle';
