@@ -184,6 +184,8 @@ function wordsOf(words, nth) {
  * @param {string} [aside.style] how to mark them: one of STYLES (features/mark.js)
  * @param {boolean} [aside.reply] a reply in the thread under the line, `~~à`:
  *   the last thread, or the one that aside opens
+ * @param {boolean} [aside.box] a thread that can be resolved, `~à [ ]`, as
+ *   the page's composer writes a reviewer's aside; not for a reply
  * @param {string} aside.text what it says, markdown; a blank line starts a paragraph
  *
  * Every other line of the file is left as it is. It throws when the line
@@ -193,7 +195,7 @@ function wordsOf(words, nth) {
  * reply above it, the same voice's, rather than be one of its own: lines
  * in a row with the same mark are one aside.
  */
-export function writeAside(src, { line, alias = '', topics = [], words, nth, style, reply = false, text } = {}) {
+export function writeAside(src, { line, alias = '', topics = [], words, nth, style, reply = false, box = false, text } = {}) {
   const { lines, eol } = linesOf(src);
   if (!Number.isInteger(line) || line < 0 || line >= lines.length) throw new RangeError(`No line ${line}: the file has ${lines.length}`);
 
@@ -206,6 +208,7 @@ export function writeAside(src, { line, alias = '', topics = [], words, nth, sty
   if (style != null && !STYLES.includes(style)) throw new TypeError(`Not a way to mark words: ${JSON.stringify(style)}, but one of ${STYLES.join(', ')}`);
   if (style != null && words == null) throw new TypeError('A style marks words: give `words` too');
   if (reply && (words != null || nth != null)) throw new TypeError("A reply is about its thread, not a line's words");
+  if (reply && box) throw new TypeError('A reply is in its thread, which its aside resolves: no box');
 
   // What it says, a line at a time, as the parser will read it back.
   const said = String(text ?? '').replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, '').replace(/\s+$/, '').split('\n');
@@ -241,7 +244,7 @@ export function writeAside(src, { line, alias = '', topics = [], words, nth, sty
   // Its lines, each with its mark, indented as the line it's about is.
   const indent = /^[ \t]*/.exec(lines[threads[0]?.line ?? line])[0];
   const mark = `${indent}${reply ? '~~' : '~'}${run}`;
-  const head = `${mark}${words != null ? `[${wordsOf(words, nth)}]${style ? `{${style}}` : ''}` : ''}`;
+  const head = `${mark}${words != null ? `[${wordsOf(words, nth)}]${style ? `{${style}}` : ''}` : ''}${box ? ' [ ]' : ''}`;
   const written = said.map((l, n) => {
     if (!l.trim()) return mark;
     return `${n ? mark : head} ${escapeAsideLine(l)}`;

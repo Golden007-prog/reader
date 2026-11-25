@@ -144,7 +144,7 @@ test('Send back POSTs the changes not sent yet, as text/plain, and the review la
   assert.deepEqual(p.downloads, [], 'nothing to download');
   assert.match(p.said(), /^Sent 1 aside back to the writer’s reader\./);
   const reviewed = fs.readFileSync(path.join(root, 'story.maria.md'), 'utf8');
-  assert.match(reviewed, /^Hello\.\n~m Hi back\.$/m);
+  assert.match(reviewed, /^Hello\.\n~m \[ \] Hi back\.$/m);
   assert.equal(fs.readFileSync(path.join(root, 'story.md'), 'utf8'), STORY, 'story.md as it was');
 
   // The tree says it came, for the writer's row.
@@ -187,7 +187,7 @@ test('the endpoint takes a review of a copy still open with that copy\'s token, 
   const again = await sendBack(port, { copy: copy.copy, token, changes: [aside('a1', 'Hi again.'), aside('a2', 'Bye.', 6)] });
   assert.deepEqual(JSON.parse(again.text), { copy: copy.copy, changes: 2 });
   const reviewed = fs.readFileSync(path.join(root, 'story.maria.md'), 'utf8');
-  assert.match(reviewed, /^~m Hi again\.$/m);
+  assert.match(reviewed, /^~m \[ \] Hi again\.$/m);
   assert.doesNotMatch(reviewed, /Hi back/);
 
   const refusedWith = async (review, status, message) => {

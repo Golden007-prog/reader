@@ -280,3 +280,12 @@ test('writeAside writes words that need escaping, in its brackets', () => {
     assert.deepEqual(read(out)[0].select, { text: words, nth: 1, style: null }, words);
   }
 });
+
+test("writeAside writes a box for a thread to resolve, after the words it's about, and refuses one on a reply", () => {
+  const out = writeAside(alias.src, { line: LINE, alias: 'à', words: 'lazy', style: 'wavy', box: true, text: 'Which dog?' });
+  assert.deepEqual(added(alias.src, out).lines, ['~à[lazy]{wavy} [ ] Which dog?']);
+  const [a] = read(out);
+  assert.equal(a.box.checked, false);
+  assert.equal(a.text, 'Which dog?');
+  assert.throws(() => writeAside(out, { line: LINE, alias: '#', reply: true, box: true, text: 'This one.' }), /no box/);
+});

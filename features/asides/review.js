@@ -120,7 +120,7 @@ export function applyAsides(sent, changes) {
     const { line, alias, topics, words, nth, style, reply, text } = c;
     let now;
     try {
-      now = writeAside(src, { line: at, alias, topics, words, nth, style, reply, text });
+      now = writeAside(src, { line: at, alias, topics, words, nth, style, reply, box: !reply, text });
     } catch (err) {
       // Said of the copy's lines, as the change is.
       const why = String(err.message).replace(/^Line \d+/, `Line ${line}`).replace(/^No line \d+/, `No line ${line}`);

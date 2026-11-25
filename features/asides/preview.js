@@ -532,6 +532,8 @@
     const topics = [...form.querySelectorAll('.gm-compose-topics button[aria-pressed="true"]')].map((b) => b.dataset.alias);
     const style = form.querySelector('select[name="style"]')?.value || undefined;
     const r = { line: opened.line, alias: who?.alias ?? '', topics, reply: Boolean(opened.reply), text: form.querySelector('textarea').value };
+    // A reviewer's aside is a thread to resolve; the writer's own is a note.
+    if (r.alias && !r.reply) r.box = true;
     if (opened.words && !opened.reply) {
       r.words = opened.words;
       if (opened.nth > 1) r.nth = opened.nth;

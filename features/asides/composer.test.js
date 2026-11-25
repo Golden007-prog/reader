@@ -81,7 +81,7 @@ for (const working of [true, false]) {
     assert.match(form.querySelector('.gm-compose-head').textContent, /as Josh/);
     await p.write('Which one?\n\nAnd **how** much?');
     const { added, asides } = written(DOC, p.edits());
-    assert.deepEqual(added, ['~# Which one?', '~#', '~# And **how** much?']);
+    assert.deepEqual(added, ['~# [ ] Which one?', '~#', '~# And **how** much?']);
     const mine = asides.find((a) => a.anchor - 1 === n);
     assert.equal(mine.by.who.name, 'Josh');
     assert.equal(mine.text, 'Which one?\n\nAnd **how** much?');
@@ -109,7 +109,7 @@ for (const working of [true, false]) {
     p.click([...form.querySelectorAll('.gm-compose-topics button')].find((b) => b.textContent === 'Coherence'));
     await p.write('Named twice.');
     const { added, asides } = written(DOC, p.edits());
-    assert.deepEqual(added, ['~#c[ingredient]{circle} Named twice.']);
+    assert.deepEqual(added, ['~#c[ingredient]{circle} [ ] Named twice.']);
     const mine = asides.find((a) => a.anchor - 1 === n);
     assert.deepEqual(mine.by.topics.map((t) => t.name), ['Coherence']);
     assert.deepEqual({ ...mine.select }, { text: 'ingredient', nth: 1, style: 'circle' });
@@ -150,7 +150,7 @@ test('the composer gives its record to whatever the page was set up with, and sa
   assert.ok(p.$('div.gm-composer'), 'still open, what was written still in it');
   await p.write('Kept elsewhere.');
   assert.equal(p.$('div.gm-composer'), null);
-  assert.deepEqual(JSON.parse(JSON.stringify(kept[1])), { line: at('Two.'), alias: '#', topics: [], reply: false, text: 'Kept elsewhere.' });
+  assert.deepEqual(JSON.parse(JSON.stringify(kept[1])), { line: at('Two.'), alias: '#', topics: [], reply: false, box: true, text: 'Kept elsewhere.' });
   assert.equal(p.edits().length, 0, "nothing's written to the file by any sink but reader's own");
 });
 
@@ -187,7 +187,7 @@ test('a page past its time still takes an aside', async () => {
   await p.write('Looking back.');
   assert.equal(p.$('.gm-compose-error')?.textContent ?? '', '');
   const { added } = written(closed, p.edits());
-  assert.deepEqual(added, ['~# Looking back.']);
+  assert.deepEqual(added, ['~# [ ] Looking back.']);
 });
 
 test('on a slide there is no composer', () => {

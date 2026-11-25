@@ -257,7 +257,7 @@ test('importing a review writes story.<reviewer>.md from the sent copy through w
   const out = reviews.import({ copy, changes: [change] });
   assert.deepEqual(out, { path: 'story.maria.md', copy, changes: 1 });
   const sentText = fs.readFileSync(path.join(root, sent), 'utf8');
-  assert.equal(fs.readFileSync(path.join(root, 'story.maria.md'), 'utf8'), writeAside(sentText, { line, alias, text: 'Which dog?' }));
+  assert.equal(fs.readFileSync(path.join(root, 'story.maria.md'), 'utf8'), writeAside(sentText, { line, alias, box: true, text: 'Which dog?' }));
   assert.equal(fs.readFileSync(path.join(root, 'story.md'), 'utf8'), STORY);
   assert.equal(fs.readFileSync(path.join(root, sent), 'utf8'), sentText, 'the sent copy as it was');
 });
@@ -359,7 +359,7 @@ test('the server sends a review copy and brings a review in, refusing one it can
     const changes = [{ kind: 'aside', id: 'a', line: 4, lineText: 'Hello.', alias: 'm', topics: [], text: 'Hi back.' }];
     const done = await json('POST', '/api/review', { review: { copy, changes } });
     assert.deepEqual(await done.json(), { path: 'story.maria.md', copy, changes: 1 });
-    assert.match(fs.readFileSync(path.join(dir, 'story.maria.md'), 'utf8'), /^~m Hi back\.$/m);
+    assert.match(fs.readFileSync(path.join(dir, 'story.maria.md'), 'utf8'), /^~m \[ \] Hi back\.$/m);
     const no = await json('POST', '/api/review', { review: { copy, changes: [{ ...changes[0], alias: 'x' }] } });
     assert.equal(no.status, 422);
     assert.match((await no.json()).error, /^Change a: /);

@@ -266,6 +266,7 @@ A thread's **Reply** writes a reply in it, `~~`.
 The topics the front matter declares can be picked, and one undo takes the aside back out.
 
 In your own file, it's in your own voice, plain `~`, unless the front matter declares a reviewer by your first name, as git knows you (`git config user.name`): then it's written with their alias.
+A reviewer's aside starts with a box, `~# [ ]`, as a thread to resolve; your own voice's is a note, and has none.
 A page past the time it's open until still takes an aside: it's about the record, and changes nothing in it.
 
 ## A note to whoever opens the file
