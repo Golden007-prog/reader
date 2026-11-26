@@ -55,6 +55,16 @@ If you both changed the same lines, it's refused, naming them, and the branch st
 
 When reader can be reached from other devices ([`--host`, `--allow-host`, `--review-host` or `--tailscale`](install.md#from-another-device)), the copy it saves knows where it came from.
 Its **Send back** sends the reviewer's asides straight to your reader instead, into the branch, as an import would, with nothing for the reviewer to save or attach.
+
+To have a copy reach you, start reader so that the reviewer's browser can reach it, before you export: on a tailnet you share with the reviewer, say,
+
+```console
+$ reader ~/stories --tailscale
+```
+
+and a copy exported then sends back to `http://<your machine>.<tailnet>.ts.net:8734/api/send-back`.
+`--review-host` names a reviewer's way to your machine that reaches only that address, not your files.
+A copy exported with reader on this machine alone sends nothing anywhere: it saves itself, for the reviewer to send you.
 If the page can't reach your reader from where the reviewer is, or your reader doesn't take the review, it saves the new copy instead and says which it did.
 A browser may ask the reviewer first whether the page may reach a device on their network.
 
