@@ -3,7 +3,7 @@
  */
 
 import { applyEdits } from '../edits.js';
-import { el, state, deck, readOnly } from './state.js';
+import { el, state, deck, readOnly, commenting } from './state.js';
 import { renderNow, scheduleRender } from './render.js';
 import { scheduleSave } from './saving.js';
 import { loadDeck, showSlide, scheduleDeckReload } from './deck.js';
@@ -128,6 +128,11 @@ export function applyEdit({ edits, undo = false, drawn = false, worked = true },
   if (readOnly()) {
     renderNow();
     return toast('reader\'s own files are read here, not written', true);
+  }
+  // A branch for commenting takes its reviewer's asides, and nothing else (gh-324).
+  if (worked !== false && commenting()) {
+    renderNow();
+    return toast('This branch is for commenting: you can add asides, and its boxes are the writer\'s to tick', true);
   }
   const t = el.editor;
   const change = applyEdits(t.value, edits);

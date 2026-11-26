@@ -56,6 +56,12 @@ export function setKeys(text, entries) {
 /** `text` without the keys a branch has for itself. */
 export const dropBranchKeys = (text) => setKeys(text, Object.fromEntries(BRANCH_KEYS.map((k) => [k, null])));
 
+/** The mode `text`'s front matter says it's in, `commenting` (gh-324), or null. */
+export function modeOf(text) {
+  const v = frontMatter(split(text).lines)?.meta?.mode;
+  return typeof v === 'string' && v.trim() ? v.trim().toLowerCase() : null;
+}
+
 /** What `text` says it's a branch of, `{ file, hash }`, or null. */
 export function branchOf(text) {
   const m = frontMatter(split(text).lines);

@@ -38,7 +38,7 @@ const CSS = fs.readFileSync(new URL('./columns.css', import.meta.url), 'utf8');
 // Front matter that's said elsewhere on the page, or is a setting, not
 // something to read: how a deck is timed, moved through, paged and printed
 // (src/slides.js, export.js), and what kind of document it is.
-const UNSHOWN = new Set(['title', 'author', 'date', 'tags', 'speaker', 'listener', 'background', 'accent', 'font', 'title-font', 'time', 'transition', 'paging', 'print', 'type', 'branch-of']);
+const UNSHOWN = new Set(['title', 'author', 'date', 'tags', 'speaker', 'listener', 'background', 'accent', 'font', 'title-font', 'time', 'transition', 'paging', 'print', 'type', 'branch-of', 'mode']);
 
 // A key with an alias after it, `reviewer #` or `topic c` (not `week 3`), and a reviewer's.
 const ALIASED = /^(?:reviewer|topic)[ \t]\S$/;
@@ -162,6 +162,7 @@ function masthead(meta, docTitle, more = '', said = []) {
   // A branch says what it's a branch of, not the hash of where it started.
   const of = typeof meta['branch-of'] === 'string' && /^(.+)@[0-9a-f]+$/.exec(meta['branch-of'].trim())?.[1];
   if (of) bits.push(`<span class="gm-branch-of">Branch of ${escapeHtml(of)}</span>`);
+  if (typeof meta.mode === 'string' && meta.mode.trim().toLowerCase() === 'commenting') bits.push('<span class="gm-mode">Commenting</span>');
   bits.push(...extras, ...said);
 
   return `<header class="gm-masthead">

@@ -269,6 +269,21 @@ In your own file, it's in your own voice, plain `~`, unless the front matter dec
 A reviewer's aside starts with a box, `~# [ ]`, as a thread to resolve; your own voice's is a note, and has none.
 A page past the time it's open until still takes an aside: it's about the record, and changes nothing in it.
 
+### For commenting
+
+A [branch](files.md#versions) sent for review says so with `mode: commenting` in its front matter, as Google Docs' Commenting does, and its byline says "Commenting":
+
+```markdown
+---
+reviewer m: Maria
+mode: commenting
+---
+```
+
+Opened in reader by one of the reviewers it declares, as git knows them, only asides can be added to it, from the page, and no box can be ticked, as resolving a thread is the writer's: the source can't be typed into, and a box or a field on the page is put back.
+Opened by you, the writer, who isn't one of its reviewers, it's a file as any other.
+A [review copy](exporting.md#a-review-copy) of it holds to the same.
+
 ## A note to whoever opens the file
 
 An HTML comment on lines of its own is left out of the page, asides
