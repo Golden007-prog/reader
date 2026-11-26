@@ -14,7 +14,7 @@ export const el = {
   version: $('version'), helpVersion: $('helpVersion'), theme: $('theme'),
   split: $('split'), sidebar: $('sidebar'), filter: $('filter'), files: $('files'),
   todayBtn: $('todayBtn'), filesNote: $('filesNote'), filesSays: $('filesSays'),
-  newBtn: $('newBtn'), startBtn: $('startBtn'), crumbs: $('crumbs'), newForm: $('newForm'), newName: $('newName'),
+  newBtn: $('newBtn'), startBtn: $('startBtn'), importBtn: $('importBtn'), crumbs: $('crumbs'), newForm: $('newForm'), newName: $('newName'),
   preview: $('preview'), pdfView: $('pdfView'), empty: $('empty'),
   editor: $('editor'), gutter: $('gutter'), gutterToggle: $('gutterToggle'),
   conflict: $('conflict'), reloadBtn: $('reloadBtn'), overwriteBtn: $('overwriteBtn'),

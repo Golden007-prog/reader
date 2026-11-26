@@ -1,32 +1,29 @@
 /**
- * Review copies (#68): a document sent to a reviewer as one HTML file that
- * takes their asides, and what they send back, brought in as markdown.
+ * Review copies (#68): a branch in
+ * `mode: commenting`, exported as one HTML file that takes a reviewer's
+ * asides, and what comes back of it, taken into the branch.
  *
- *   const reviews = createReviews(content, { today: () => '2026-11-23' });
- *   const { copy, sent, name, html } = await reviews.issue('story.md', { reviewer: 'Maria' });
- *   reviews.import(JSON.parse(fs.readFileSync('story.maria.review', 'utf8')));
- *   // -> { path: 'story.maria.md', copy, changes }
+ *   const reviews = createReviews(content);
+ *   const { copy, name, html } = await reviews.exportCopy('story.maria.md', { writer: 'Josh' });
+ *   reviews.importCopy(fs.readFileSync('story.maria.maria.review.html', 'utf8'));
+ *   // -> { path: 'story.maria.md', copy, asides }
  *
- * Issuing one keeps what was sent as `story.sent-<date>.md`, a version of
- * `story.md` (#3), with the reviewer declared in its front matter if they
- * weren't, and keeps a record of it, `.reader/reviews/<copy>.json`: whose
- * it is, which file it was sent as, and what has come back of it.
- *
- * What comes back, by a file or (#69) a POST, is `{ copy, changes }`, each
- * change `{ kind: 'aside', id, line, lineText, ... }`
- * (features/asides/review.js), never the document. `importReview` checks
- * it against the copy it names, and the reviewed file is the sent copy with
- * the reviewer's asides written into it: `story.<reviewer>.md`. Nothing is
- * written into `story.md`. A change sent again, by its `id`, replaces the
- * first, so a reviewer can send in rounds.
+ * Exporting one keeps a record of it, `.reader/reviews/<copy>.json`: which
+ * branch it's of, who may review it (the reviewers the branch declares,
+ * but the writer), and the text it carried. The reviewer sends it back
+ * once: by a POST (#69), when the reader that issued it can be reached,
+ * or else as a new copy of the page, with their asides written into the
+ * source it carries, which the writer imports. Either way, what's taken is
+ * only the asides they added, each put into the branch under the line it
+ * was under, found by its text, so the writer may already be working in
+ * it. A copy is taken back once, and not once its branch is merged.
  *
  * The page is drawn by the same renderer, in the browser: build/review.js,
- * bundled with esbuild when a copy is first issued, and written into the
+ * bundled with esbuild when a copy is first exported, and written into the
  * page with the preview's scripts. Its policy lets it run those and reach
  * nothing, or, issued `send` (#69), one address: where the reader that
  * issued it takes a review sent back, with a token of the copy's own, kept
- * here only by its hash. `receive` takes a review sent there, with that
- * token, for as long as the copy is open; `close` shuts it, file and all.
+ * here only by its hash.
  */
 
 import crypto from 'node:crypto';
@@ -37,7 +34,8 @@ import { FEATURES } from '../features/index.js';
 import { blankComments } from '../features/source.js';
 import { exportHtml } from './export.js';
 import { isDeck } from './slides.js';
-import { DOC_EXTS, PathError, ConflictError } from './content.js';
+import { DOC_EXTS, PathError } from './content.js';
+import { modeOf, branchOf } from './branches.js';
 
 // How many changes one review may carry, and a copy have, in all its rounds.
 export const MAX_CHANGES = 500;
@@ -53,12 +51,6 @@ function asides() {
   return review;
 }
 
-/** A refusal of a review, as a change's is. */
-function refused(message) {
-  const { Refused } = asides();
-  return new Refused(message);
-}
-
 /** A reviewer's name as part of a file's: `Maria José` -> `maria-jose`. */
 export function slug(name) {
   const s = String(name).normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
@@ -69,39 +61,6 @@ export function slug(name) {
 function parts(file) {
   const ext = path.posix.extname(file);
   return { stem: file.slice(0, -ext.length), ext };
-}
-
-/**
- * Checks `review`, as it came back, against the copy it names, found by
- * `sent(id)`: `{ id, file, sent, reviewer, alias, open, text, changes }`,
- * `text` the sent copy as it is on disk, or null when it isn't, and
- * `changes` what came back of it before. Returns `{ copy, changes, src }`:
- * the copy, its changes with these merged in (one with the same `id`
- * replaces the first), and the reviewed file. Writes nothing.
- *
- * Refuses, as a ReviewError naming the change, a copy that isn't one sent,
- * or is closed, or whose sent copy is gone or changed; a kind it doesn't
- * know; an aside about a line it can't be about, signed by anyone but the
- * copy's reviewer, about a topic the copy doesn't declare, or saying what
- * the writer's file can't take (features/asides/review.js, `textRefused`).
- */
-export function importReview(sent, review) {
-  const { check, merge, apply } = asides();
-  if (!review || typeof review !== 'object' || Array.isArray(review)) throw refused('A review is { copy, changes }');
-  if (typeof review.copy !== 'string' || !COPY_ID.test(review.copy)) throw refused(`A review names the copy it's of: ${JSON.stringify(review.copy)} isn't one`);
-  const copy = sent(review.copy);
-  if (!copy) throw refused(`This review is of a copy that wasn't sent from here: ${review.copy}`);
-  if (!copy.open) throw refused(`This review is of a copy that's been closed: ${copy.sent}`);
-  if (copy.text == null) throw refused(`This review is of ${copy.sent}, which isn't there any more`);
-  if (copy.hash && hash(copy.text) !== copy.hash) throw refused(`This review is of ${copy.sent}, which has changed since it was sent`);
-  if (!Array.isArray(review.changes)) throw refused('A review\'s changes are a list');
-  if (review.changes.length > MAX_CHANGES) throw refused(`A review carries ${MAX_CHANGES} changes at most, not ${review.changes.length}`);
-  const lines = copy.text.split(/\r?\n/).length;
-  const checked = review.changes.map((c) => check(c, { alias: copy.alias, lines }));
-  const changes = merge(copy.changes ?? [], checked);
-  if (changes.length > MAX_CHANGES) throw refused(`A copy takes ${MAX_CHANGES} changes at most, in all its rounds, and this would make ${changes.length}`);
-  const { src } = apply(copy.text, changes);
-  return { copy, changes, src };
 }
 
 const hash = (text) => crypto.createHash('sha256').update(text).digest('hex');
@@ -139,7 +98,7 @@ const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g
  * what the copy is, and build/review.js. `drawn` is what the preview frame
  * drew of it (src/export.js).
  */
-export async function reviewPage(content, { id, file, reviewer, alias }, src, { drawn, send } = {}) {
+export async function reviewPage(content, { id, file, reviewers }, src, { drawn, send } = {}) {
   const reads = {};
   // The sent copy in the document's place, and every other file it reads,
   // its comments blanked, kept for the page to draw it again.
@@ -157,7 +116,7 @@ export async function reviewPage(content, { id, file, reviewer, alias }, src, { 
   const { inlined } = exportHtml(sending, file, options);
   const { preview, page } = await pageScripts(src);
   const { stem } = parts(path.posix.basename(file));
-  const copy = { copy: id, file, reviewer, alias, name: `${stem}.${slug(reviewer)}.review`, reads, drawn: drawn ?? null, images: inlined, ...(send && { send }) };
+  const copy = { copy: id, file, reviewers, name: stem, reads, drawn: drawn ?? null, images: inlined, ...(send && { send }) };
   const scripts = [{ text: preview }, { text: `window.ReviewCopy = ${json(copy)};\n` }, { text: page }];
   // It reaches the one address it sends to, if any, and nothing else.
   const { html } = exportHtml(sending, file, { ...options, scripts, ...(send && { policy: { connect: [send.url] } }) });
@@ -165,12 +124,49 @@ export async function reviewPage(content, { id, file, reviewer, alias }, src, { 
 }
 
 /**
- * The review copies of the content directory `content` (content.js),
- * their records kept in `content.reviewsRoot`. `today()` is the day a
- * copy is sent on, `YYYY-MM-DD`, which names it.
+ * The reviewers `text`, the branch `file`, declares but `writer`, narrowed
+ * to the one it's for when a convention says which; refused when there are
+ * none. `base` is the text the branch started from, when it's kept.
  */
-export function createReviews(content, { today }) {
+function reviewersOf(file, text, writer, base) {
+  const me = String(writer).trim().split(/\s+/)[0].toLowerCase();
+  const reviewers = asides().key(text).reviewers.filter((r) => !me || r.name.trim().split(/\s+/)[0].toLowerCase() !== me);
+  if (!reviewers.length) throw new PathError(`${file} declares no reviewer but you: add one to its front matter, such as reviewer m: Maria`);
+  const one = reviewerFor(file, reviewers, base == null ? null : asides().key(base).reviewers);
+  return one ? [one] : reviewers;
+}
+
+/**
+ * Which of `reviewers` the branch `file` is for, without asking, or null:
+ * the one whose name the branch is named for, `part-1.jack.md` for Jack
+ * (`slug` of their first name or their whole name); else the one the branch
+ * declares and the text it started from, `before`, doesn't; else the only one.
+ */
+export function reviewerFor(file, reviewers, before = null) {
+  const only = (list) => (list.length === 1 ? list[0] : null);
+  const name = path.posix.basename(String(file)).replace(/\.(md|markdown)$/i, '');
+  const variant = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : null;
+  const named = variant ? only(reviewers.filter((r) => [slug(r.name), slug(r.name.trim().split(/\s+/)[0])].includes(variant))) : null;
+  if (named) return named;
+  if (before) {
+    const had = new Set(before.map((r) => slug(r.name)));
+    const added = only(reviewers.filter((r) => !had.has(slug(r.name))));
+    if (added) return added;
+  }
+  return only(reviewers);
+}
+
+/**
+ * The review copies of the content directory `content` (content.js),
+ * their records kept in `content.reviewsRoot`.
+ */
+export function createReviews(content) {
   const recordOf = (id) => content.own(path.join(content.reviewsRoot, `${id}.json`));
+  // The text a branch started from, when it's kept: who it added is who it's for.
+  const baseOf = (text) => {
+    const of = branchOf(text);
+    return of ? content.base(of.hash) : null;
+  };
 
   function readRecord(id) {
     if (typeof id !== 'string' || !COPY_ID.test(id)) return null;
@@ -197,110 +193,91 @@ export function createReviews(content, { today }) {
     }
   };
 
-  /** The copy `id`, as `importReview` reads it, or null when none was sent. */
-  function find(id) {
-    const record = readRecord(id);
-    if (!record) return null;
-    let text = null;
-    try {
-      text = content.read(record.sent).text;
-    } catch {
-      /* gone */
-    }
-    return { ...record, text };
-  }
+  /** The copies of `file`, a branch, and whether it was merged, and when. */
+  const mergedOn = (file) => records().find((r) => r.file === file && r.merged)?.merged ?? null;
 
-  /** The first of `rel`, `rel-2`, ... that no file has, nor `taken` names. */
-  function unused(stem, ext, taken = new Set()) {
-    for (let n = 1; ; n++) {
-      const rel = `${stem}${n > 1 ? `-${n}` : ''}${ext}`;
-      if (taken.has(rel)) continue;
-      try {
-        content.statFile(rel);
-      } catch {
-        return rel;
-      }
+  /**
+   * Takes `returned`, the source a copy came back with, into its branch:
+   * only the asides `alias` added to what it was sent with. Writes the
+   * branch, and keeps that it came. `{ path, copy, asides }`.
+   */
+  function land(record, returned, { alias, arrived }) {
+    const { added, insert, Refused } = asides();
+    if (record.merged) throw new Refused(`${record.file} was merged on ${record.merged.slice(0, 10)}: this review came after, so there's nowhere to put it`);
+    if (record.returned) throw new Refused(`This copy was taken back on ${record.returned.slice(0, 10)}: a copy comes back once`);
+    const who = record.reviewers.find((r) => r.alias === alias);
+    if (!who) throw new Refused(`This copy is reviewed as someone it wasn't sent to: ${JSON.stringify(alias)}`);
+    let current;
+    try {
+      current = content.read(record.file);
+    } catch {
+      throw new Refused(`This review is of ${record.file}, which isn't there any more`);
     }
+    const blocks = added(record.exported, returned, { alias, name: who.name });
+    if (!blocks.length) throw new Refused(`${who.name} added no asides to it`);
+    const src = insert(current.text, record.exported, blocks, blankComments(current.text));
+    const written = content.write(record.file, src, { baseMtime: current.mtime });
+    const count = blocks.reduce((n, b) => n + b.lines.filter((l) => /^\s*~(?!~)/.test(l)).length, 0);
+    const at = arrived ?? new Date().toISOString();
+    writeRecord({ ...record, returned: at, reviewer: who.name, reviewed: record.file, reviewedMtime: written.mtime, arrived: at });
+    return { path: record.file, copy: record.id, asides: count };
   }
 
   const reviews = {
-    /** The reviewers `file` declares, `[{ alias, name }]`, for one to be picked. */
+    /** The reviewers `file` declares, `[{ alias, name }]`. */
     reviewers(file) {
       return asides().key(content.read(file).text).reviewers;
     },
 
     /**
-     * Sends `file` for `reviewer` to review: keeps the sent copy, with the
-     * reviewer declared in it, records the copy, and draws its page.
-     * `{ copy, sent, alias, name, html }`. With `send`, the address of the
-     * endpoint a review may be sent back to (#69), the page sends it there,
-     * with a token made for this copy alone.
+     * Exports `file`, a branch in `mode: commenting`, as a review copy:
+     * `{ copy, name, html }`. Who reviews it is one of the reviewers it
+     * declares but `writer`, picked on the page when there are several.
+     * With `send`, the address a review may be sent back to (#69), the page
+     * sends it there, with a token made for this copy alone.
      */
-    async issue(file, { reviewer, drawn, send } = {}) {
+    async exportCopy(file, { drawn, send, writer = '' } = {}) {
       if (!DOC_EXTS.has(path.posix.extname(String(file)).toLowerCase())) throw new PathError(`not a document: ${file}`);
-      const { declare, key } = asides();
       const { text } = content.read(file);
+      if (modeOf(text) !== 'commenting') throw new PathError(`${file} isn't in mode: commenting`);
       if (isDeck(text)) throw new PathError('A deck can\'t be sent as a review copy yet: its asides can\'t be written from a slide');
-      let declared;
-      // One declared already, by their name in any case, is who it's for.
-      const had = key(text).reviewers.find((r) => r.name.trim().toLowerCase() === String(reviewer ?? '').trim().toLowerCase());
-      try {
-        declared = declare(text, had?.name ?? reviewer);
-      } catch (err) {
-        throw new PathError(err.message);
-      }
-      const { src, alias } = declared;
-      const name = had?.name ?? String(reviewer).trim();
-      // What was sent, by its day: kept as it is, as the merge base for a
-      // review that comes back to a changed draft (#27).
-      const { stem, ext } = parts(file);
-      const base = `${stem}.sent-${today()}`;
-      let sent = null;
-      for (let n = 1; !sent; n++) {
-        const rel = `${base}${n > 1 ? `-${n}` : ''}${ext}`;
-        let had = null;
-        try {
-          had = content.read(rel).text;
-        } catch {
-          /* not there */
-        }
-        if (had === src) sent = rel;
-        else if (had == null) {
-          content.write(rel, src);
-          sent = rel;
-        }
-      }
+      const reviewers = reviewersOf(file, text, writer, baseOf(text));
       const id = crypto.randomBytes(16).toString('base64url');
-      const record = { id, file, sent, reviewer: name, alias, issued: new Date().toISOString(), hash: hash(src), open: true, changes: [] };
+      const record = { id, file, kind: 'branch', reviewers, issued: new Date().toISOString(), exported: blankComments(text), open: true };
       let to = null;
       if (send) {
         const token = crypto.randomBytes(32).toString('base64url');
         to = { url: send, token };
         Object.assign(record, { send, tokenHash: hash(token) });
       }
-      const { name: pageName, html } = await reviewPage(content, record, src, { drawn, send: to });
+      const { name, html } = await reviewPage(content, record, text, { drawn, send: to });
       writeRecord(record);
-      return { copy: id, sent, alias, name: pageName, html };
+      return { copy: id, name, html };
     },
 
-    find,
+    find: readRecord,
+    mergedOn,
+
+    /** Keeps that `file`, a branch, was merged into its main version, at `at`: a copy of it is taken back no more. */
+    merged(file, at = new Date().toISOString()) {
+      for (const r of records().filter((x) => x.file === file && !x.merged)) writeRecord({ ...r, merged: at, open: false });
+    },
 
     /**
      * The copies of `file` still open, newest first: `[{ copy, reviewer,
-     * sent, issued, sends, reviewed, arrived }]`, `sends` whether its page
-     * sends its review here, and `arrived` when one last did.
+     * issued, sends, reviewed, arrived }]`.
      */
     copies(file) {
       return records().filter((r) => r.open && r.file === file).sort((a, b) => b.issued.localeCompare(a.issued))
-        .map((r) => ({ copy: r.id, reviewer: r.reviewer, sent: r.sent, issued: r.issued, sends: Boolean(r.tokenHash), reviewed: r.reviewed ?? null, arrived: r.arrived ?? null }));
+        .map((r) => ({ copy: r.id, reviewer: r.reviewer ?? null, issued: r.issued, sends: Boolean(r.tokenHash), reviewed: r.reviewed ?? null, arrived: r.arrived ?? null }));
     },
 
-    /** Each reviewed file a review was sent back to, by its path, and when it last came. */
+    /** Each branch a review came back to, by its path, and when it last came. */
     arrivals() {
       return new Map(records().filter((r) => r.reviewed && r.arrived).map((r) => [r.reviewed, r.arrived]));
     },
 
-    /** Closes the copy `id`: a review of it is refused from now on, sent or brought in, and its token with it. */
+    /** Closes the copy `id`: a review of it is refused from now on, sent or imported, and its token with it. */
     close(id) {
       const record = readRecord(id);
       if (!record) throw new PathError(`no such copy: ${id}`);
@@ -309,10 +286,11 @@ export function createReviews(content, { today }) {
     },
 
     /**
-     * Takes `review`, sent back from the copy's page (#69) with `token`:
-     * refused, 403, unless that's the token the copy was issued with and the
-     * copy is still open; then brought in as `import` does it, and the time
-     * it came kept, for the writer to see. `{ copy, changes }`.
+     * Takes `review`, `{ copy, changes }`, sent back from the copy's page
+     * (#69) with `token`: refused, 403, unless that's the token the copy
+     * was issued with and the copy is still open; then the changes are
+     * written into what the copy carried, checked one at a time, and taken
+     * into the branch as an imported copy is.
      */
     receive(review, token) {
       const record = readRecord(review?.copy);
@@ -321,36 +299,38 @@ export function createReviews(content, { today }) {
       if (!given || !kept || given.length !== kept.length || !crypto.timingSafeEqual(given, kept)) {
         throw forbidden('This reader takes no review of that copy with that token');
       }
-      if (!record.open) throw forbidden('The writer has closed this copy: it takes no more reviews');
-      const { copy, changes } = reviews.import({ copy: review.copy, changes: review.changes }, { arrived: new Date().toISOString() });
-      return { copy, changes };
+      if (!record.open && !record.merged) throw forbidden('The writer has closed this copy: it takes no more reviews');
+      const { check, apply, Refused } = asides();
+      if (!Array.isArray(review.changes) || !review.changes.length) throw new Refused('A review sent back carries its asides');
+      if (review.changes.length > MAX_CHANGES) throw new Refused(`A review carries ${MAX_CHANGES} changes at most, not ${review.changes.length}`);
+      const alias = review.changes[0]?.alias;
+      const lines = record.exported.split(/\r?\n/).length;
+      const checked = review.changes.map((c) => check(c, { alias, lines }));
+      const { src } = apply(record.exported, checked);
+      const { path: to, copy, asides: count } = land(record, src, { alias });
+      return { path: to, copy, asides: count };
     },
 
     /**
-     * Brings in `review`, as importReview checks it: writes the reviewed
-     * file, `story.<reviewer>.md`, from the sent copy, and keeps what came
-     * back. `{ path, copy, changes }`, how many changes it now has.
+     * Imports a copy that came back as a file, `html`: reads only the
+     * source it carries and what copy it is, never draws or runs it, and
+     * takes it into its branch. `{ path, copy, asides }`.
      */
-    import(review, { arrived } = {}) {
-      const { copy, changes, src } = importReview(find, review);
-      // Its own file, once it has one; a file of the writer's isn't written over.
-      let to = copy.reviewed;
-      if (!to) {
-        const { stem, ext } = parts(copy.file);
-        const taken = new Set(records().map((r) => r.reviewed).filter(Boolean));
-        to = unused(`${stem}.${slug(copy.reviewer)}`, ext, taken);
-      }
-      let written;
+    importCopy(html) {
+      const { Refused } = asides();
+      const m = /<script type="application\/json" id="reader-source">([\s\S]*?)<\/script>/.exec(String(html ?? ''));
+      let source = null;
       try {
-        written = content.write(to, src, { baseMtime: copy.reviewedMtime });
-      } catch (err) {
-        if (err instanceof ConflictError) throw new ConflictError(`${to} has been changed since the last review of it came in, so it's left as it is`, err.mtime);
-        throw err;
+        source = m && JSON.parse(m[1]);
+      } catch {
+        /* not one */
       }
-      const record = { ...copy, changes, reviewed: to, reviewedMtime: written.mtime, ...(arrived && { arrived }) };
-      delete record.text;
-      writeRecord(record);
-      return { path: to, copy: copy.id, changes: changes.length };
+      if (!source || typeof source.src !== 'string') throw new Refused('That isn\'t a review copy: it carries no source');
+      if (!source.back) throw new Refused('That copy hasn\'t been reviewed: it\'s the one sent, not one sent back');
+      const record = readRecord(source.version);
+      if (!record || record.kind !== 'branch') throw new Refused('That copy wasn\'t sent from this reader');
+      if (!record.open && !record.merged) throw new Refused('The writer has closed this copy: it takes no more reviews');
+      return land(record, source.src, { alias: source.back.alias, arrived: undefined });
     },
   };
   return reviews;

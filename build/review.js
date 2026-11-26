@@ -2,46 +2,50 @@
  * A review copy's own script (#68, src/review.js), bundled with reader's
  * renderer into one classic script, written into the page after the
  * preview's scripts and `window.ReviewCopy`, what the copy is: `{ copy,
- * file, reviewer, alias, name, reads, drawn, images }`.
+ * file, reviewers, name, reads, drawn, images, send? }`.
  *
  * The page is the preview on its own (`Preview.alone`, gh-317), and the
- * composer (gh-320) writes on it as the reviewer: what it makes goes to
- * this page's sink, which keeps each aside as a change to the copy as it
- * was sent (features/asides/review.js), in this browser's storage under
- * the copy's id, and draws the page again with them written in, as the
- * server will write them. Send back downloads them as
- * `story.<reviewer>.review`, `{ copy, changes }`: what hasn't been sent
- * yet, or, with nothing new, all of it again. It never carries the
- * document.
+ * composer (gh-320) writes on it as the reviewer: one of `reviewers`,
+ * asked once when there are several. What it makes goes to this page's
+ * sink, which keeps each aside as a change to the copy as it was sent
+ * (features/asides/review.js), in this browser's storage under the copy's
+ * id, and draws the page again with them written in. A thread's box is
+ * the writer's to tick, so here it can't be.
  *
- * A copy issued by a reader that can be reached from elsewhere (#69) says
- * where, `send: { url, token }`, and Send back POSTs the same there, with
- * the token, as text/plain, a simple request with no preflight; the page's
- * policy lets it reach that address and no other. Where it can't connect,
- * or the reader doesn't take it, it downloads the file instead, and says
- * which it did.
+ * Send back is pressed once. A copy issued by a reader that can be reached
+ * (#69) POSTs the changes there; otherwise, or when that fails, it saves a
+ * new copy of this page, `story.<reviewer>.review.html`, with the asides
+ * written into the source it carries and `back` saying who sent it and
+ * when, for the writer to import. That copy opens as it was sent back,
+ * with nothing more to write or send.
  */
 
 import { render } from '../src/render.js';
 import { FEATURES } from '../features/index.js';
 import { ready } from './ready.js';
 
+// This page as it came, before anything here changes it, to save again with the asides in it.
+const PRISTINE = `<!doctype html>\n${document.documentElement.outerHTML}`;
 const asides = FEATURES.find((f) => f.review)?.review;
 const copy = window.ReviewCopy;
 const source = JSON.parse(document.getElementById('reader-source')?.textContent ?? 'null');
 const KEY = `reader-review:${copy?.copy}`;
+// A copy sent back as a file says who sent it, and when.
+const back = source?.back ?? null;
 
-/** What's been written and sent of this copy, in this browser: `{ changes, sent }`. */
+/** What's been written of this copy in this browser, who wrote it, and when it was sent back: `{ changes, who, sentAt }`. */
 function loaded() {
+  if (back) return { changes: [], who: back.alias, sentAt: back.at };
   try {
     const kept = JSON.parse(localStorage.getItem(KEY));
-    if (kept && Array.isArray(kept.changes)) return { changes: kept.changes, sent: Array.isArray(kept.sent) ? kept.sent : [] };
+    if (kept && Array.isArray(kept.changes)) return { changes: kept.changes, who: kept.who ?? null, sentAt: kept.sentAt ?? null };
   } catch {
     /* none, or no storage here */
   }
-  return { changes: [], sent: [] };
+  return { changes: [], who: null, sentAt: null };
 }
 function keep() {
+  if (back) return;
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
   } catch {
@@ -50,6 +54,10 @@ function keep() {
 }
 
 const state = loaded();
+const reviewers = copy?.reviewers ?? [];
+if (!state.who && reviewers.length === 1) state.who = reviewers[0].alias;
+/** Who's reviewing, `{ alias, name }`, once known. */
+const who = () => reviewers.find((r) => r.alias === state.who) ?? null;
 let page = { src: '', origin: [] };
 const lines = () => source.src.split(/\r?\n/).length;
 
@@ -76,10 +84,15 @@ function draw() {
   };
   const out = render(page.src, { file: source.file, read, lines: true, drawn: copy.drawn ?? undefined });
   const body = out.body.replace(IMG_SRC, inline).replace(BACKDROP_URL, inline);
-  const data = { type: 'render', css: out.css, body, working: true, source: page.src, writer: copy.reviewer };
+  const data = { type: 'render', css: out.css, body, working: true, source: page.src, writer: who()?.name ?? '' };
   // To the preview's scripts, as from the page itself (Preview.fromApp).
   window.dispatchEvent(new MessageEvent('message', { data, source: window, origin: location.origin }));
   document.body.append(bar);
+  // A thread is the writer's to resolve.
+  for (const b of document.querySelectorAll('button.gm-resolve')) {
+    b.disabled = true;
+    b.title = 'Only the writer resolves a thread';
+  }
   tell();
 }
 
@@ -91,11 +104,12 @@ function textOf(at) {
 
 /** The composer's sink: an aside kept as a change to the copy, and the page drawn with it. */
 function sink(record) {
+  if (state.sentAt) throw new Error('This copy has been sent back: nothing more can be sent from it.');
   const why = asides.textRefused(record.text.trim());
   if (why) throw new Error(`It can’t be sent back as it is: ${why}.`);
   const line = asides.sentLine(page.src, page.origin, record.line);
   if (line == null) throw new Error('That line isn’t one of the copy’s.');
-  const change = asides.check({ kind: 'aside', id: newId(), ...record, line, lineText: textOf(page.origin.indexOf(line)), text: record.text.trim() }, { alias: copy.alias, lines: lines() });
+  const change = asides.check({ kind: 'aside', id: newId(), ...record, line, lineText: textOf(page.origin.indexOf(line)), text: record.text.trim() }, { alias: who()?.alias, lines: lines() });
   const changes = [...state.changes, change];
   try {
     asides.apply(source.src, changes);
@@ -127,9 +141,12 @@ function settle() {
 const STYLE = `
 .rv-bar { position: fixed; right: 16px; bottom: 16px; z-index: 10; display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 32px); box-sizing: border-box; padding: 8px 8px 8px 14px; border: 1.5px solid var(--gm-control-ink, CanvasText); border-radius: 999px; background: var(--gm-paper, Canvas); color: var(--gm-ink, CanvasText); font: 0.86rem/1.3 var(--gm-sans, system-ui, sans-serif); box-shadow: 0 2px 10px rgb(0 0 0 / 0.12); }
 .rv-said { margin: 0; }
-.rv-send { box-sizing: border-box; min-height: 32px; min-width: 24px; padding: 0 16px; border: 1.5px solid var(--gm-ink, ButtonText); border-radius: 999px; background: var(--gm-ink, ButtonFace); color: var(--gm-paper, ButtonText); font: 600 0.86rem/1 var(--gm-sans, system-ui, sans-serif); cursor: pointer; }
-.rv-send:focus-visible { outline: 2px solid var(--gm-accent, Highlight); outline-offset: 2px; }
-@media (forced-colors: active) { .rv-send { border-color: ButtonText; background: ButtonFace; color: ButtonText; } }
+.rv-pick { display: flex; gap: 8px; }
+.rv-pick[hidden], .rv-send[hidden] { display: none; }
+.rv-send:disabled { opacity: 0.6; cursor: default; }
+.rv-send, .rv-who { box-sizing: border-box; min-height: 32px; min-width: 24px; padding: 0 16px; border: 1.5px solid var(--gm-ink, ButtonText); border-radius: 999px; background: var(--gm-ink, ButtonFace); color: var(--gm-paper, ButtonText); font: 600 0.86rem/1 var(--gm-sans, system-ui, sans-serif); cursor: pointer; }
+.rv-send:focus-visible, .rv-who:focus-visible { outline: 2px solid var(--gm-accent, Highlight); outline-offset: 2px; }
+@media (forced-colors: active) { .rv-send, .rv-who { border-color: ButtonText; background: ButtonFace; color: ButtonText; } }
 @media print { .rv-bar { display: none; } }
 `;
 const bar = document.createElement('div');
@@ -139,18 +156,46 @@ bar.setAttribute('aria-label', 'Review');
 const said = Object.assign(document.createElement('p'), { className: 'rv-said' });
 said.setAttribute('role', 'status');
 const send = Object.assign(document.createElement('button'), { type: 'button', className: 'rv-send', textContent: 'Send back' });
-bar.append(said, send);
+// Who's reviewing, asked once when the copy has several to choose from.
+const pick = Object.assign(document.createElement('span'), { className: 'rv-pick' });
+pick.setAttribute('role', 'group');
+pick.setAttribute('aria-label', 'Reviewing as');
+for (const r of reviewers) {
+  const b = Object.assign(document.createElement('button'), { type: 'button', className: 'rv-who', textContent: r.name });
+  b.addEventListener('click', () => {
+    state.who = r.alias;
+    keep();
+    start();
+    tell();
+  });
+  pick.append(b);
+}
+bar.append(said, pick, send);
 let note = '';
+const plural = (n) => `${n} aside${n === 1 ? '' : 's'}`;
 
 function say(text) {
   note = text;
   tell();
 }
 function tell() {
+  const me = who();
+  pick.hidden = Boolean(me);
+  send.hidden = !me;
+  send.disabled = Boolean(state.sentAt);
+  send.textContent = state.sentAt ? 'Sent' : 'Send back';
   const n = state.changes.length;
-  const unsent = state.changes.filter((c) => !state.sent.includes(c.id)).length;
-  const count = n ? `${n} aside${n === 1 ? '' : 's'}${unsent && unsent < n ? `, ${unsent} not sent yet` : unsent ? '' : ', all sent'}` : 'Write an aside beside any line';
-  said.textContent = note || `Reviewing as ${copy.reviewer}. ${count}.`;
+  const when = state.sentAt && new Date(state.sentAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  if (back) {
+    said.textContent = note || `Reviewed by ${me?.name ?? 'the reviewer'}, sent back on ${when}.`;
+    return;
+  }
+  if (!me) {
+    said.textContent = note || 'Who’s reviewing?';
+    return;
+  }
+  const count = n ? plural(n) : 'Write an aside beside any line';
+  said.textContent = note || (state.sentAt ? `Reviewed as ${me.name}. ${plural(n)}, sent back on ${when}.` : `Reviewing as ${me.name}. ${count}.`);
 }
 
 // How long a POST may take before the page gives up on it and saves the file.
@@ -187,48 +232,69 @@ async function post(changes) {
   return `The writer’s reader didn’t take them${why ? ` (${plain(why).replace(/\.$/, '')})` : ''}`;
 }
 
-const plural = (n) => `${n} aside${n === 1 ? '' : 's'}`;
 
 send.addEventListener('click', async () => {
+  if (state.sentAt) return;
   if (!state.changes.length) return say('Nothing to send yet: write an aside beside a line first.');
-  const fresh = state.changes.filter((c) => !state.sent.includes(c.id));
-  const changes = fresh.length ? fresh : state.changes;
+  const changes = state.changes;
   let why = '';
   if (copy.send) {
     send.disabled = true;
     say(`Sending ${plural(changes.length)} back…`);
     why = await post(changes);
-    send.disabled = false;
     if (!why) {
-      sent(changes);
+      sent();
       say(`Sent ${plural(changes.length)} back to the writer’s reader.`);
       setTimeout(() => say(''), 8000);
       return;
     }
   }
-  const blob = new Blob([`${JSON.stringify({ copy: copy.copy, changes }, null, 2)}\n`], { type: 'application/json' });
-  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: copy.name });
+  const name = `${copy.name}.${slug(who().name)}.review.html`;
+  const blob = new Blob([sentBack()], { type: 'text/html' });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
   document.body.append(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  sent(changes);
+  sent();
   say(why
-    ? `${why}, so ${plural(changes.length)} ${changes.length === 1 ? 'is' : 'are'} saved as ${copy.name} instead: send that file to the writer.`
-    : `Saved ${plural(changes.length)} as ${copy.name}: send that file to the writer.`);
-  setTimeout(() => say(''), why ? 20000 : 8000);
+    ? `${why}, so this copy, with your ${plural(changes.length)}, is saved as ${name} instead: send that file to the writer.`
+    : `Saved this copy, with your ${plural(changes.length)}, as ${name}: send that file to the writer.`);
+  setTimeout(() => say(''), why ? 20000 : 12000);
 });
 
-function sent(changes) {
-  state.sent = [...new Set([...state.sent, ...changes.map((c) => c.id)])];
+// A value as a script's text, safe inside the page, as src/review.js writes it.
+const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+/** A reviewer's name as part of a file's, as src/review.js makes it: `Maria José` -> `maria-jose`. */
+const slug = (name) => String(name).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'reviewer';
+
+/** This page again, carrying the copy with the reviewer's asides written in, and who sent it back, and when. */
+function sentBack() {
+  const me = who();
+  const carried = { ...source, src: asides.apply(source.src, state.changes).src, back: { reviewer: me.name, alias: me.alias, at: new Date().toISOString() } };
+  return PRISTINE.replace(/(<script type="application\/json" id="reader-source">)[\s\S]*?(<\/script>)/, (m, open, close) => `${open}${json(carried)}${close}`);
+}
+
+function sent() {
+  state.sentAt = new Date().toISOString();
   keep();
+  tell();
+}
+
+// The composer, once it's known who's writing, while there's still something to send.
+let started = false;
+function start() {
+  if (started || back || state.sentAt || !who()) return;
+  started = true;
+  window.Asides.setUp({ sink, me: who().name });
+  draw();
 }
 
 if (asides && copy && source) {
   document.head.append(Object.assign(document.createElement('style'), { textContent: STYLE }));
-  window.Asides.setUp({ sink, me: copy.reviewer });
   ready(source.src).then(() => {
     settle();
+    start();
     draw();
   });
 }

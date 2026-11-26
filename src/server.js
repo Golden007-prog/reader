@@ -18,15 +18,12 @@
  *   POST /api/restore          { trash } -> { path }: and back
  *   GET  /api/export?path=     the document as one HTML file, to save
  *   POST /api/export           { path, drawn? } -> the same, with what the preview frame drew set into it
- *   GET  /api/review-copy?path=   { reviewers: [{ alias, name }], copies }: who the document declares, to send it to,
- *                              and the copies of it still open (src/review.js, `copies`)
- *   POST /api/review-copy      { path, reviewer, drawn? } -> a review copy of it for `reviewer`, `story.review.html`, to save:
- *                              its sent copy kept as `story.sent-<date>.md`, named in X-Reader-Sent (src/review.js, #68);
+ *                              a branch in `mode: commenting` as a review copy, `story.review.html` (src/review.js);
  *                              served beyond this machine, its Send back sends here (`sendBackFor`, #69)
  *   POST /api/review-copy/close   { copy } -> { copy, open: false }: no review of it is taken from now on
- *   POST /api/review           { review } -> { path, copy, changes }: a review sent back, `story.<reviewer>.review`, checked
- *                              against its copy and written as `story.<reviewer>.md`; refused, 422, naming what's wrong
- *   POST /api/merge            { path } -> { path, merged, trash }: a branch merged into its main version (src/merge.js, #27)
+ *   POST /api/import           { html } -> { path, copy, asides }: a review copy sent back as a file, its reviewer's asides
+ *                              taken into its branch; refused, 422, naming what's wrong
+ *   POST /api/merge            { path } -> { path, merged, trash }: a branch merged into its main version (src/merge.js)
  *   POST /api/render           { text, path? } -> { css, body, title, deck }
  *                              { text, path?, pages: true } -> for a deck, { css, title, deck, pages: [{ body, line }] }
  *   POST /api/slides           { text, path? } -> { css, title, slides: [{ body, notes, notesHtml, line, at, budget, plan, transition }], end }
@@ -96,6 +93,7 @@ import { extract, closesAt } from './page.js';
 import { slides, pages, isDeck, isSlides } from './slides.js';
 import { exportHtml } from './export.js';
 import { createReviews } from './review.js';
+import { modeOf } from './branches.js';
 import { mergeInto } from './merge.js';
 import { version } from './version.js';
 import { note, NOTE, NoteError } from './soundfont.js';
@@ -292,7 +290,7 @@ const CONTENT_SANDBOX = { 'Content-Security-Policy': 'sandbox' };
  */
 export function createServer({ root, allowHosts = [], reviewHosts = [], now = Date.now, dayStarts = 0, soundfont = {}, dev = false, restarts = false, writer }) {
   const content = createContent(root);
-  const reviews = createReviews(content, { today: () => today(now, dayStarts) });
+  const reviews = createReviews(content);
   // Who's writing, by git, unless told (a test): asked now, not waited on.
   const writing = writer !== undefined ? Promise.resolve(String(writer ?? '')) : askWriter(content.root);
   // reader's own folder, for `$reader/…` in dev mode only, as it says where
@@ -444,11 +442,7 @@ export function createServer({ root, allowHosts = [], reviewHosts = [], now = Da
         return sendJson(res, { ...plan, css, body });
       }
       if (route === '/api/file') return sendJson(res, readAny(url.searchParams.get('path')));
-      if (route === '/api/export') return sendExport(res, url.searchParams.get('path') || '');
-      if (route === '/api/review-copy') {
-        const rel = url.searchParams.get('path');
-        return sendJson(res, { reviewers: reviews.reviewers(rel), copies: reviews.copies(rel) });
-      }
+      if (route === '/api/export') return sendExport(req, res, url.searchParams.get('path') || '');
       if (route.startsWith('/content/')) {
         const [from, rel] = where(decode(route.slice('/content/'.length)));
         const { abs } = from.statFile(rel);
@@ -499,18 +493,16 @@ export function createServer({ root, allowHosts = [], reviewHosts = [], now = Da
       });
       return sendJson(res, result);
     }
-    if (route === '/api/export' && req.method === 'POST') return sendExport(res, body.path, body.drawn);
-    if (route === '/api/review-copy' && req.method === 'POST') {
-      if (typeof body.reviewer !== 'string') throw badRequest('reviewer must be a string');
-      const { sent, name, html } = await reviews.issue(body.path, { reviewer: body.reviewer, drawn: body.drawn, send: sendBackFor(req) });
-      return sendSaved(res, name, html, { 'X-Reader-Sent': encodeURIComponent(sent) });
-    }
+    if (route === '/api/export' && req.method === 'POST') return sendExport(req, res, body.path, body.drawn);
     if (route === '/api/review-copy/close' && req.method === 'POST') {
       if (typeof body.copy !== 'string') throw badRequest('copy must be a string');
       return sendJson(res, reviews.close(body.copy));
     }
-    if (route === '/api/review' && req.method === 'POST') return sendJson(res, reviews.import(body.review));
-    if (route === '/api/merge' && req.method === 'POST') return sendJson(res, mergeInto(content, body.path));
+    if (route === '/api/import' && req.method === 'POST') {
+      if (typeof body.html !== 'string') throw badRequest('html must be a string');
+      return sendJson(res, reviews.importCopy(body.html));
+    }
+    if (route === '/api/merge' && req.method === 'POST') return sendJson(res, mergeBranch(body.path));
     if (route === '/api/new' && req.method === 'POST') {
       return sendJson(res, content.create(body.name));
     }
@@ -589,8 +581,24 @@ export function createServer({ root, allowHosts = [], reviewHosts = [], now = Da
     return sendJson(res, taken);
   }
 
-  function sendExport(res, rel, drawn) {
+  /** Merges the branch `rel` into its main version (src/merge.js), and keeps that it was. */
+  function mergeBranch(rel) {
+    const out = mergeInto(content, rel);
+    reviews.merged(rel);
+    return out;
+  }
+
+  /**
+   * The document as one HTML file; a branch in `mode: commenting` as a
+   * review copy (src/review.js), which sends its review back here when it
+   * can be reached.
+   */
+  async function sendExport(req, res, rel, drawn) {
     if (!DOC_EXTS.has(path.extname(String(rel)).toLowerCase())) throw new PathError(`not a document: ${rel}`);
+    if (modeOf(content.read(rel).text) === 'commenting') {
+      const { name, html } = await reviews.exportCopy(rel, { drawn, send: sendBackFor(req), writer: await writing });
+      return sendSaved(res, name, html);
+    }
     const { name, html } = exportHtml(content, rel, { drawn });
     return sendSaved(res, name, html);
   }

@@ -1,6 +1,6 @@
 /**
  * Exporting: a document saved as one HTML file (src/export.js), or printed
- * from one, or sent for review as one that takes asides (src/review.js).
+ * from one; a branch in `mode: commenting` as a review copy that takes asides (src/review.js).
  *
  * That file draws nothing, so what the preview would draw (a diagram) is
  * drawn here first, in a frame of its own out of sight, and sent with the
@@ -15,7 +15,8 @@ const DRAW_TIMEOUT = 30000;
 
 /** Saves the document at `p`, as it is on disk, as an HTML file. */
 export async function exportDocument(p) {
-  save(await exported(p), `${p.slice(p.lastIndexOf('/') + 1).replace(/\.[^.]*$/, '')}.html`);
+  const { blob, name } = await exported(p);
+  save(blob, name ?? `${p.slice(p.lastIndexOf('/') + 1).replace(/\.[^.]*$/, '')}.html`);
 }
 
 function save(blob, name) {
@@ -27,31 +28,13 @@ function save(blob, name) {
 }
 
 /**
- * Saves a review copy of the document at `p`, as it is on disk, for
- * `reviewer` (#68): `story.review.html`, with what the preview draws drawn
- * into it, as an export has. The server keeps what was sent as a version,
- * whose path this gives.
- */
-export async function exportReviewCopy(p, reviewer) {
-  const drawn = await drawnFor(p);
-  const res = await fetch('/api/review-copy', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path: p, reviewer, drawn }),
-  });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `${res.status} ${res.statusText}`);
-  save(await res.blob(), `${p.slice(p.lastIndexOf('/') + 1).replace(/\.[^.]*$/, '')}.review.html`);
-  return { sent: decodeURIComponent(res.headers.get('X-Reader-Sent') ?? '') };
-}
-
-/**
  * Prints the document at `p`, as it is on disk: the HTML file it would be
  * saved as, which prints a deck a page to a sheet, numbered, each page
  * sized to fill its sheet (sheets.js). It's written into a frame of its
  * own, out of sight, whose page runs no scripts.
  */
 export async function printDocument(p) {
-  const html = await (await exported(p)).text();
+  const html = await (await exported(p)).blob.text();
   const frame = document.createElement('iframe');
   frame.sandbox = 'allow-same-origin allow-modals';
   frame.tabIndex = -1;
@@ -94,7 +77,9 @@ async function exported(p) {
     body: JSON.stringify({ path: p, drawn }),
   });
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `${res.status} ${res.statusText}`);
-  return res.blob();
+  // The name the server gives it: a branch for commenting is `story.review.html`.
+  const said = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get('Content-Disposition') ?? '')?.[1];
+  return { blob: await res.blob(), name: said ? decodeURIComponent(said) : null };
 }
 
 /**

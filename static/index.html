@@ -44,20 +44,12 @@
       <input id="filter" type="search" placeholder="Filter…" autocomplete="off" spellcheck="false">
       <button class="ghost small side-icon" id="newBtn" title="New file (⌘⌥N)" aria-label="New file"></button>
       <button class="ghost small side-icon start-today" id="startBtn" aria-label="Start today's" aria-disabled="true"></button>
+      <button class="ghost small side-icon" id="importBtn" title="Import a review copy sent back: its asides go into its branch" aria-label="Import a review copy"></button>
+      <input type="file" id="importFile" accept=".html,text/html" hidden>
     </div>
     <form class="new-form" id="newForm" hidden>
       <input id="newName" autocomplete="off" spellcheck="false" aria-label="New file's name">
       <button class="primary small" type="submit">Create</button>
-    </form>
-    <form class="new-form review-form" id="reviewForm" hidden aria-labelledby="reviewFor">
-      <span class="review-for" id="reviewFor">Send for review to</span>
-      <input id="reviewer" list="reviewers" autocomplete="off" spellcheck="false" aria-label="Reviewer's name" placeholder="Reviewer's name">
-      <datalist id="reviewers"></datalist>
-      <button class="primary small" type="submit">Send</button>
-      <button class="ghost small" type="button" id="reviewImport" title="Bring back a review: story.name.review">Bring back…</button>
-      <input type="file" id="reviewFile" accept=".review,application/json" hidden>
-      <button class="ghost small" type="button" id="reviewClose" aria-label="Close">×</button>
-      <ul class="review-copies" id="reviewCopies" hidden aria-label="Copies still open"></ul>
     </form>
     <div class="crumbs" id="crumbs" hidden></div>
     <p class="files-note" id="filesNote" role="status"></p>

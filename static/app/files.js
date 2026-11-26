@@ -23,7 +23,7 @@ import { startToday } from './starting.js';
 import { drawCopy } from './copying.js';
 import { goToHeading } from './goto.js';
 import { ICONS, icon } from './icons.js';
-import { openReview, newReview, seeReview } from './reviewing.js';
+import { newReview, seeReview } from './reviewing.js';
 
 const LONG_PRESS = 500;
 
@@ -222,7 +222,6 @@ function rowItem(row, { dir = '' } = {}) {
     li.append(b, actions([
       f.type === 'md' && action('branch', 'Branch: copy as another version', () => branch(f.path)),
       f.type === 'md' && exportLink(f.path),
-      f.type === 'md' && reviewAction(f.path),
       trashAction(f.path),
     ]), outlineInto(f));
     return li;
@@ -253,7 +252,6 @@ function versionItem(group, v) {
     md && v.variant && action('promote', `Make ${v.variant} the main version`, () => promote(v.file.path, group.name)),
     md && action('branch', 'Branch: copy as another version', () => branch(v.file.path)),
     md && exportLink(v.file.path),
-    md && reviewAction(v.file.path),
     trashAction(v.file.path),
   ]), outlineInto(v.file));
   return li;
@@ -323,7 +321,8 @@ export function pressStart() {
 /** The two buttons have only an icon to go by, so a finger held on one says what a tooltip would. */
 export function setUpSideIcons() {
   el.newBtn.innerHTML = icon('new-file');
-  for (const b of [el.newBtn, el.startBtn]) onLongPress(b, () => toast(b.title));
+  el.importBtn.innerHTML = icon('review');
+  for (const b of [el.newBtn, el.startBtn, el.importBtn]) onLongPress(b, () => toast(b.title));
 }
 
 // A long press, one at a time.
@@ -400,13 +399,6 @@ function action(cls, title, onClick) {
   b.title = title;
   b.setAttribute('aria-label', title);
   b.addEventListener('click', onClick);
-  return b;
-}
-
-/** A row's Review: the form that sends it for review, or brings a review back (reviewing.js). */
-function reviewAction(p) {
-  const b = action('review', 'Review copy: send it to a reviewer, or bring a review back', () => openReview(p, b));
-  b.setAttribute('aria-label', `Send ${p} for review`);
   return b;
 }
 

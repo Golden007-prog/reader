@@ -275,5 +275,7 @@ export default {
     sentLine: review.sentLine,
     textRefused: review.textRefused,
     Refused: review.ReviewError,
+    added: review.addedAsides,
+    insert: review.insertAsides,
   },
 };
