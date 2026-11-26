@@ -159,4 +159,100 @@ export function mergeChanges(had, more) {
   return out;
 }
 
+/**
+ * The asides a reviewer added to `exported`, the copy as it was sent, to
+ * make `returned`, the copy as it came back (gh-68): each run of lines it added, `{ after, lines }`, `after` the
+ * exported line it comes after. Only asides and replies wholly added, and
+ * all by `alias`, may be: anything else, a line of the copy changed or
+ * taken out, a box ticked, a line that isn't an aside, or one by someone
+ * else, is a ReviewError saying what.
+ */
+export function addedAsides(exported, returned, { alias, name = alias } = {}) {
+  const was = String(exported).split(/\r?\n/);
+  const now = String(returned).split(/\r?\n/);
+  const added = new Map();
+  let i = 0;
+  for (let j = 0; j < now.length; j++) {
+    if (i < was.length && now[j] === was[i]) i++;
+    else added.set(j, i - 1);
+  }
+  if (i < was.length) throw new ReviewError(`It changes the copy's own text, at “${was[i].slice(0, 80)}”: a review only adds asides`);
+  const covered = new Set();
+  for (const a of readAsides(now.join('\n'))) {
+    for (const part of [a, ...(a.replies ?? [])]) {
+      const mine = part.lines.filter((l) => added.has(l));
+      if (!mine.length) continue;
+      if (mine.length !== part.lines.length) throw new ReviewError(`It changes an aside already there, at “${now[part.lines[0]].slice(0, 80)}”: a review only adds asides`);
+      if (part.by?.who?.alias !== alias) throw new ReviewError(`An aside in it isn't ${name}'s: “${now[part.lines[0]].slice(0, 80)}”`);
+      if (part.box?.checked) throw new ReviewError(`It ticks a box, which is the writer's to tick: “${now[part.lines[0]].slice(0, 80)}”`);
+      if (part.by.unknown?.length) throw new ReviewError(`An aside in it is about a topic the copy doesn't declare: “${now[part.lines[0]].slice(0, 80)}”`);
+      for (const line of part.text.split('\n')) {
+        const why = line.trim() && textRefused(line);
+        if (why) throw new ReviewError(`An aside in it can't be taken: ${why}`);
+      }
+      for (const l of part.lines) covered.add(l);
+    }
+  }
+  for (const j of added.keys()) {
+    if (!covered.has(j)) throw new ReviewError(`It adds a line that isn't an aside of ${name}'s: “${now[j].slice(0, 80)}”`);
+  }
+  const blocks = [];
+  for (const [j, after] of added) {
+    const last = blocks.at(-1);
+    if (last && last.end === j - 1 && last.after === after) {
+      last.lines.push(now[j]);
+      last.end = j;
+    } else blocks.push({ after, lines: [now[j]], end: j });
+  }
+  return blocks.map(({ after, lines }) => ({ after, lines }));
+}
+
+// Two texts' lines matched, as long a run in common as can be: for each
+// line of `a`, the line of `b` it is, or -1.
+function matched(a, b) {
+  const n = a.length;
+  const m = b.length;
+  if (n * m > 25e6) throw new ReviewError('The copy is too long to match against the branch');
+  const dp = new Uint32Array((n + 1) * (m + 1));
+  const at = (x, y) => x * (m + 1) + y;
+  for (let x = n - 1; x >= 0; x--) {
+    for (let y = m - 1; y >= 0; y--) {
+      dp[at(x, y)] = a[x] === b[y] ? dp[at(x + 1, y + 1)] + 1 : Math.max(dp[at(x + 1, y)], dp[at(x, y + 1)]);
+    }
+  }
+  const out = new Array(n).fill(-1);
+  for (let x = 0, y = 0; x < n && y < m;) {
+    if (a[x] === b[y]) {
+      out[x] = y;
+      x++;
+      y++;
+    } else if (dp[at(x + 1, y)] >= dp[at(x, y + 1)]) x++;
+    else y++;
+  }
+  return out;
+}
+
+/**
+ * `current`, the branch as it is now, with `blocks` (`addedAsides`) put
+ * in: each after the line of the branch that's the exported line it came
+ * after, found by its text, so the writer may have changed the branch
+ * since. `seen` is the branch as the copy would show it, its comments
+ * blanked, line for line. A block whose line isn't there any more is a
+ * ReviewError, saying which.
+ */
+export function insertAsides(current, exported, blocks, seen = current) {
+  const eol = /\r\n/.test(current) ? '\r\n' : '\n';
+  const lines = String(current).split(/\r?\n/);
+  const map = matched(String(exported).split(/\r?\n/), String(seen).split(/\r?\n/));
+  const at = blocks.map((b) => {
+    const to = b.after < 0 ? -1 : map[b.after];
+    if (to == null || (b.after >= 0 && to < 0)) {
+      throw new ReviewError(`The line an aside is under has changed in the branch since the copy was sent: “${String(exported).split(/\r?\n/)[b.after]?.slice(0, 80)}”`);
+    }
+    return { to, lines: b.lines };
+  });
+  for (const { to, lines: add } of at.sort((x, y) => y.to - x.to)) lines.splice(to + 1, 0, ...add);
+  return lines.join(eol);
+}
+
 export { keyIn, declareReviewer };

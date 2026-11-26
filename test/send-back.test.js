@@ -1,8 +1,8 @@
 /**
  * A review sent back to reader with a POST (#69): the review copy of a
  * reader served beyond this machine POSTs its changes to an endpoint of its
- * own, with a token made for that copy, and falls back to the download when
- * it can't; the endpoint takes nothing else, and a reviewer's name for
+ * own, with a token made for that copy, once, and falls back to saving a new
+ * copy of itself when it can't; the endpoint takes nothing else, and a reviewer's name for
  * reader reaches nothing else.
  */
 
@@ -16,7 +16,7 @@ import vm from 'node:vm';
 import { createServer, listenFrames, reviewHostsOf } from '../src/server.js';
 import { page, settle } from './dom.js';
 
-const STORY = '---\nreviewer m: Maria\n---\n\nHello.\n\nGoodbye.\n';
+const STORY = '---\nreviewer m: Maria\nmode: commenting\n---\n\nHello.\n\nGoodbye.\n';
 const REVIEWER = 'reviewer.example';
 const dirs = [];
 after(() => dirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
@@ -47,9 +47,9 @@ function request(port, { host = '127.0.0.1', method = 'GET', url = '/', headers 
   });
 }
 
-/** A review copy of story.md for Maria, issued by the writer at `host`: its page and what's in it. */
+/** A review copy of story.md, a branch for commenting that Maria reviews, exported by the writer at `host`: its page and what's in it. */
 async function issue(port, host = '127.0.0.1') {
-  const res = await request(port, { host, method: 'POST', url: '/api/review-copy', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: 'story.md', reviewer: 'Maria' }) });
+  const res = await request(port, { host, method: 'POST', url: '/api/export', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: 'story.md' }) });
   assert.equal(res.status, 200, res.text);
   const copy = JSON.parse(/window\.ReviewCopy = (\{.*?\});\n/s.exec(res.text)[1]);
   const csp = /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(res.text)[1].replace(/&#39;/g, "'");
@@ -57,7 +57,7 @@ async function issue(port, host = '127.0.0.1') {
   return { html: res.text, copy, policy };
 }
 
-const aside = (id, text = 'Hi back.', line = 4) => ({ kind: 'aside', id, line, lineText: 'Hello.', alias: 'm', topics: [], text });
+const aside = (id, text = 'Hi back.', line = 5) => ({ kind: 'aside', id, line, lineText: 'Hello.', alias: 'm', topics: [], text });
 
 /** A review POSTed to the endpoint, as the copy's page sends it: text/plain, from a page opened from a file. */
 function sendBack(port, review, { host = REVIEWER, type = 'text/plain;charset=UTF-8', body } = {}) {
@@ -121,7 +121,7 @@ test('a copy issued on this machine alone sends nothing anywhere; one served bey
   assert.equal((await issue(proxied.port)).copy.send.url, 'https://review.example.org/api/send-back');
 });
 
-test('Send back POSTs the changes not sent yet, as text/plain, and the review lands as story.<reviewer>.md through importReview', async () => {
+test('Send back POSTs the changes, as text/plain, and the asides land in the branch', async () => {
   const { port, root } = await serve({ reviewHosts: [REVIEWER] });
   const { html, copy } = await issue(port);
   const posted = [];
@@ -143,18 +143,19 @@ test('Send back POSTs the changes not sent yet, as text/plain, and the review la
   assert.equal(sent.token, copy.send.token);
   assert.deepEqual(p.downloads, [], 'nothing to download');
   assert.match(p.said(), /^Sent 1 aside back to the writer’s reader\./);
-  const reviewed = fs.readFileSync(path.join(root, 'story.maria.md'), 'utf8');
-  assert.match(reviewed, /^Hello\.\n~m \[ \] Hi back\.$/m);
-  assert.equal(fs.readFileSync(path.join(root, 'story.md'), 'utf8'), STORY, 'story.md as it was');
+  const reviewed = fs.readFileSync(path.join(root, 'story.md'), 'utf8');
+  assert.equal(reviewed, STORY.replace('Hello.\n', 'Hello.\n~m [ ] Hi back.\n'));
+  // Once: the button is done, here and on a reload.
+  assert.equal(p.window.document.querySelector('.rv-send').disabled, true);
+  assert.equal(p.window.document.querySelector('.rv-send').textContent, 'Sent');
 
   // The tree says it came, for the writer's row.
   const tree = JSON.parse((await request(port, { url: '/api/tree' })).text);
-  assert.ok(tree.files.find((f) => f.path === 'story.maria.md').arrived);
-  assert.equal(tree.files.find((f) => f.path === 'story.md').arrived, undefined);
+  assert.ok(tree.files.find((f) => f.path === 'story.md').arrived);
   await p.window.happyDOM.abort();
 });
 
-test('when the POST can\'t connect, or isn\'t taken, Send back downloads the .review file and says which happened', async () => {
+test('when the POST can\'t connect, or isn\'t taken, Send back saves a new copy with the asides in it, and says which happened', async () => {
   const { port } = await serve({ reviewHosts: [REVIEWER] });
   const { html, copy } = await issue(port);
   const offline = await open(html, copy, [aside('a1')], async () => {
@@ -162,41 +163,34 @@ test('when the POST can\'t connect, or isn\'t taken, Send back downloads the .re
   });
   await offline.press();
   assert.equal(offline.downloads.length, 1);
-  const saved = JSON.parse(await offline.downloads[0].text());
-  assert.deepEqual(Object.keys(saved), ['copy', 'changes'], 'no token in the file');
-  assert.match(offline.said(), /couldn’t be reached from here, so 1 aside is saved as story\.maria\.review instead/);
+  const saved = await offline.downloads[0].text();
+  const carried = JSON.parse(/<script type="application\/json" id="reader-source">([\s\S]*?)<\/script>/.exec(saved)[1]);
+  assert.equal(carried.version, copy.copy);
+  assert.match(carried.src, /^Hello\.\n~m \[ \] Hi back\.$/m);
+  assert.equal(carried.back.alias, 'm');
+  assert.match(offline.said(), /couldn’t be reached from here, so this copy, with your 1 aside, is saved as story\.maria\.review\.html instead/);
   await offline.window.happyDOM.abort();
 
   const refused = await open(html, copy, [aside('a1')], async () => new Response(JSON.stringify({ error: 'The writer has closed this copy: it takes no more reviews' }), { status: 403 }));
   await refused.press();
   assert.equal(refused.downloads.length, 1);
-  assert.match(refused.said(), /didn’t take them \(The writer has closed this copy: it takes no more reviews\), so 1 aside is saved as story\.maria\.review/);
+  assert.match(refused.said(), /didn’t take them \(The writer has closed this copy: it takes no more reviews\), so this copy, with your 1 aside, is saved as story\.maria\.review\.html/);
   await refused.window.happyDOM.abort();
 });
 
-test('the endpoint takes a review of a copy still open with that copy\'s token, in rounds by id, and refuses a wrong or revoked token', async () => {
+test('the endpoint takes a review of a copy still open with that copy\'s token, once, and refuses a wrong or revoked token', async () => {
   const { port, root } = await serve({ reviewHosts: [REVIEWER] });
   const { copy } = await issue(port);
   const other = (await issue(port)).copy;
   const { token } = copy.send;
-  const ok = await sendBack(port, { copy: copy.copy, token, changes: [aside('a1')] });
-  assert.equal(ok.status, 200, ok.text);
-  assert.equal(ok.headers['access-control-allow-origin'], '*');
-  assert.deepEqual(JSON.parse(ok.text), { copy: copy.copy, changes: 1 });
-  // A second round: one replaced by its id, one more.
-  const again = await sendBack(port, { copy: copy.copy, token, changes: [aside('a1', 'Hi again.'), aside('a2', 'Bye.', 6)] });
-  assert.deepEqual(JSON.parse(again.text), { copy: copy.copy, changes: 2 });
-  const reviewed = fs.readFileSync(path.join(root, 'story.maria.md'), 'utf8');
-  assert.match(reviewed, /^~m \[ \] Hi again\.$/m);
-  assert.doesNotMatch(reviewed, /Hi back/);
 
   const refusedWith = async (review, status, message) => {
-    const before = fs.readFileSync(path.join(root, 'story.maria.md'), 'utf8');
+    const before = fs.readFileSync(path.join(root, 'story.md'), 'utf8');
     const res = await sendBack(port, review);
     assert.equal(res.status, status, res.text);
     assert.equal(res.headers['access-control-allow-origin'], '*', 'its refusal read by the page');
     if (message) assert.match(JSON.parse(res.text).error, message);
-    assert.equal(fs.readFileSync(path.join(root, 'story.maria.md'), 'utf8'), before, 'nothing written');
+    assert.equal(fs.readFileSync(path.join(root, 'story.md'), 'utf8'), before, 'nothing written');
   };
   const NOT = /takes no review of that copy with that token/;
   await refusedWith({ copy: copy.copy, token: token.replace(/^./, (c) => (c === 'A' ? 'B' : 'A')), changes: [aside('x')] }, 403, NOT);
@@ -205,18 +199,22 @@ test('the endpoint takes a review of a copy still open with that copy\'s token, 
   await refusedWith({ copy: copy.copy, token: 'short', changes: [aside('x')] }, 403, NOT);
   await refusedWith({ copy: 'A'.repeat(22), token, changes: [aside('x')] }, 403, NOT);
   await refusedWith({ copy: copy.copy, changes: [aside('x')] }, 400);
-  await refusedWith({ copy: copy.copy, token, changes: [{ ...aside('x'), alias: 'z' }] }, 422, /^Change x: /);
+  await refusedWith({ copy: copy.copy, token, changes: [{ ...aside('x'), alias: 'z' }] }, 422, /Not a reviewer the front matter declares/);
 
-  // Closed by the writer, from the app: revoked, by POST and by file alike.
-  const closed = await request(port, { method: 'POST', url: '/api/review-copy/close', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ copy: copy.copy }) });
-  assert.deepEqual(JSON.parse(closed.text), { copy: copy.copy, open: false });
-  await refusedWith({ copy: copy.copy, token, changes: [aside('a3')] }, 403, /closed this copy/);
-  const byFile = await request(port, { method: 'POST', url: '/api/review', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ review: { copy: copy.copy, changes: [aside('a3')] } }) });
-  assert.equal(byFile.status, 422);
-  // And it's gone from the copies still open.
-  const { copies } = JSON.parse((await request(port, { url: '/api/review-copy?path=story.md' })).text);
-  assert.deepEqual(copies.map((c) => c.copy), [other.copy]);
-  assert.equal(copies[0].sends, true);
+  const ok = await sendBack(port, { copy: copy.copy, token, changes: [aside('a1'), aside('a2', 'Bye.', 7)] });
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal(ok.headers['access-control-allow-origin'], '*');
+  assert.deepEqual(JSON.parse(ok.text), { path: 'story.md', copy: copy.copy, asides: 2 });
+  const reviewed = fs.readFileSync(path.join(root, 'story.md'), 'utf8');
+  assert.match(reviewed, /^Hello\.\n~m \[ \] Hi back\.$/m);
+  assert.match(reviewed, /^Goodbye\.\n~m \[ \] Bye\.$/m);
+  // Once.
+  await refusedWith({ copy: copy.copy, token, changes: [aside('a3', 'More.')] }, 422, /taken back on .*: a copy comes back once/);
+
+  // Closed by the writer: revoked, by POST and by file alike.
+  const closed = await request(port, { method: 'POST', url: '/api/review-copy/close', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ copy: other.copy }) });
+  assert.deepEqual(JSON.parse(closed.text), { copy: other.copy, open: false });
+  await refusedWith({ copy: other.copy, token: other.send.token, changes: [aside('b1')] }, 403, /closed this copy/);
 });
 
 test('the endpoint refuses an oversized body, too many changes, another content type or method, and too many sends', async () => {
@@ -233,14 +231,15 @@ test('the endpoint refuses an oversized body, too many changes, another content 
   assert.equal((await request(port, { host: REVIEWER, url: '/api/send-back' })).status, 405);
 
   // So many a token at a time: ten in ten minutes, the one refused above among them.
-  for (let i = 0; i < 9; i++) assert.equal((await sendBack(port, { copy: copy.copy, token, changes: [aside('a1')] })).status, 200);
+  assert.equal((await sendBack(port, { copy: copy.copy, token, changes: [aside('a1')] })).status, 200);
+  for (let i = 0; i < 8; i++) assert.equal((await sendBack(port, { copy: copy.copy, token, changes: [aside('a1')] })).status, 422, 'once only');
   const limited = await sendBack(port, { copy: copy.copy, token, changes: [aside('a1')] });
   assert.equal(limited.status, 429);
   assert.ok(Number(limited.headers['retry-after']) > 0);
   assert.equal(limited.headers['access-control-allow-origin'], '*');
-  // Another copy's token isn't held up by it.
+  // Another copy's token isn't held up by it: one exported since, with Maria's first aside in it.
   const other = (await issue(port)).copy;
-  assert.equal((await sendBack(port, { copy: other.copy, token: other.send.token, changes: [aside('b1')] })).status, 200);
+  assert.equal((await sendBack(port, { copy: other.copy, token: other.send.token, changes: [aside('b1', 'Bye.', 8)] })).status, 200);
 });
 
 test('the endpoint refuses too many sends from one address, whatever their tokens', async () => {
@@ -266,12 +265,12 @@ test('CORS is open for the endpoint only, a reviewer\'s name reaches only it, an
     { url: '/api/tree' },
     { url: '/api/file?path=story.md' },
     { url: '/content/story.md' },
-    { url: '/api/review-copy?path=story.md' },
     { url: '/api/send-back/' },
     { url: '/api/send-back/../tree' },
     { url: '/api/send-backs' },
     { method: 'PUT', url: '/api/file', headers: json, body: JSON.stringify({ path: 'story.md', text: 'gone' }) },
-    { method: 'POST', url: '/api/review', headers: json, body: JSON.stringify({ review: { copy: copy.copy, changes: [aside('a1')] } }) },
+    { method: 'POST', url: '/api/import', headers: json, body: JSON.stringify({ html: '' }) },
+    { method: 'POST', url: '/api/merge', headers: json, body: JSON.stringify({ path: 'story.md' }) },
     { method: 'POST', url: '/api/review-copy/close', headers: json, body: JSON.stringify({ copy: copy.copy }) },
     { method: 'OPTIONS', url: '/api/file' },
   ];
@@ -291,12 +290,12 @@ test('CORS is open for the endpoint only, a reviewer\'s name reaches only it, an
     assert.equal(tree.headers['access-control-allow-origin'], undefined);
   }
   const crossSite = { Origin: 'null', 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Dest': 'empty' };
-  const foreign = await request(port, { host: 'my-nas', method: 'POST', url: '/api/review', headers: { ...json, ...crossSite }, body: JSON.stringify({ review: { copy: copy.copy, changes: [] } }) });
+  const foreign = await request(port, { host: 'my-nas', method: 'POST', url: '/api/import', headers: { ...json, ...crossSite }, body: JSON.stringify({ html: '' }) });
   assert.equal(foreign.status, 403);
   assert.equal(foreign.headers['access-control-allow-origin'], undefined);
-  const plain = await request(port, { method: 'POST', url: '/api/review', headers: { 'Content-Type': 'text/plain' }, body: '{}' });
+  const plain = await request(port, { method: 'POST', url: '/api/import', headers: { 'Content-Type': 'text/plain' }, body: '{}' });
   assert.equal(plain.status, 415, 'the rest of the API takes JSON only, as before');
-  const preflight = await request(port, { method: 'OPTIONS', url: '/api/review', headers: { Origin: 'null', 'Access-Control-Request-Method': 'POST' } });
+  const preflight = await request(port, { method: 'OPTIONS', url: '/api/import', headers: { Origin: 'null', 'Access-Control-Request-Method': 'POST' } });
   assert.equal(preflight.status, 405);
   assert.equal(preflight.headers['access-control-allow-origin'], undefined);
   // The endpoint answers one, for a browser that asks, as for a device on the reviewer's network.
