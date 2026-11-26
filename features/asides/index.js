@@ -235,12 +235,13 @@ export function legend(asides, key, env = {}) {
 /**
  * What the composer (preview.js, gh-320) needs of the page to write an
  * aside on it: the reviewers and topics the front matter declares, each
- * `{ alias, name }`, and the ways it can mark words. Out of sight, and
+ * `{ alias, name, color, own }`, its colour and whether it's an author's own
+ * (key.js), and the ways it can mark words. Out of sight, and
  * read by nothing else; drawn where the page is read in the app, with its
  * lines, or on a page drawn as the app draws it (an export that runs, gh-317).
  */
 function composing(key) {
-  const of = (kind) => [...(key?.values() ?? [])].filter((e) => e.kind === kind).map(({ alias, name }) => ({ alias, name }));
+  const of = (kind) => [...(key?.values() ?? [])].filter((e) => e.kind === kind).map(({ alias, name, color }) => ({ alias, name, color, own: Boolean(ownClass(color)) }));
   const data = { reviewers: of('reviewer'), topics: of('topic'), styles: STYLES };
   return `<span class="gm-compose-key" hidden data-key="${escapeAttr(JSON.stringify(data))}"></span>`;
 }
