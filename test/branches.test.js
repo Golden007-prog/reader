@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { setKeys, dropBranchKeys, branchOf, shortHash } from '../src/branches.js';
+import { setKeys, dropBranchKeys, branchOf, modeOf, shortHash } from '../src/branches.js';
 import { render } from '../src/render.js';
 
 test('setKeys writes a key over at its place, adds one at the end, and makes front matter when there is none', () => {
@@ -26,4 +26,15 @@ test('the byline says what a branch is a branch of, without its hash', () => {
   const { body } = render('---\ntitle: T\nbranch-of: story.md@1a2b3c4d5e6f\n---\nHi.\n');
   assert.match(body, /<span class="gm-branch-of">Branch of story\.md<\/span>/);
   assert.doesNotMatch(body, /1a2b3c/);
+});
+
+test('modeOf reads the mode, in lower case', () => {
+  assert.equal(modeOf('---\nmode: Commenting\n---\n'), 'commenting');
+  assert.equal(modeOf('Hi.'), null);
+});
+
+test('the byline says a branch is for commenting, and doesn\'t show the key', () => {
+  const { body } = render('---\ntitle: T\nbranch-of: story.md@1a2b3c4d5e6f\nmode: commenting\n---\nHi.\n');
+  assert.match(body, /<span class="gm-branch-of">Branch of story\.md<\/span><span class="gm-mode">Commenting<\/span>/);
+  assert.doesNotMatch(body, /mode: /);
 });

@@ -3,6 +3,8 @@
  * what's known of it on disk, and the deck being presented.
  */
 
+import { commentingAs } from './commenting.js';
+
 
 
 const $ = (id) => document.getElementById(id);
@@ -90,9 +92,15 @@ export const isSource = (p) => typeof p === 'string' && p.startsWith(SOURCE);
  */
 export const readOnly = () => Boolean(state.current?.readOnly);
 
-/** The editor takes typing only in Edit, with no deck open, on a file that's written. */
+/**
+ * Whether the open file is a branch for commenting that who's writing
+ * reviews (commenting.js, gh-324): they add asides to it, and nothing else.
+ */
+export const commenting = () => state.current?.type === 'md' && Boolean(commentingAs(el.editor.value, state.writer));
+
+/** The editor takes typing only in Edit, with no deck open, on a file that's written, and not by its reviewer while it's for commenting. */
 export function lockEditor() {
-  el.editor.readOnly = state.working || deck.open || readOnly();
+  el.editor.readOnly = state.working || deck.open || readOnly() || commenting();
 }
 
 export const dirty = () => state.current?.type === 'md' && !readOnly() && el.editor.value !== state.saved;
