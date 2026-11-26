@@ -185,7 +185,11 @@ export function createContent(rootDir) {
         if (fd !== undefined) fs.closeSync(fd);
       }
     };
-    return list().map((f) => ({ ...f, date: dateOf(f.path, f.type === 'md' ? start(f.path) : '') }));
+    return list().map((f) => {
+      const head = f.type === 'md' ? start(f.path) : '';
+      // A branch that may be a live review page gives its front matter, for the server to judge by its clock.
+      return { ...f, date: dateOf(f.path, head), ...(/^live-until\s*:/m.test(head) && { liveText: head }) };
+    });
   }
 
   function statFile(rel) {

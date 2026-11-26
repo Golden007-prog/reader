@@ -35,7 +35,7 @@ import { blankComments } from '../features/source.js';
 import { exportHtml } from './export.js';
 import { isDeck } from './slides.js';
 import { DOC_EXTS, PathError } from './content.js';
-import { modeOf, branchOf } from './branches.js';
+import { modeOf, liveOf, openUntilOf, branchOf } from './branches.js';
 
 // How many changes one review may carry, and a copy have, in all its rounds.
 export const MAX_CHANGES = 500;
@@ -98,7 +98,7 @@ const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g
  * what the copy is, and build/review.js. `drawn` is what the preview frame
  * drew of it (src/export.js).
  */
-export async function reviewPage(content, { id, file, reviewers }, src, { drawn, send } = {}) {
+export async function reviewPage(content, { id, file, reviewers }, src, { drawn, send, live } = {}) {
   const reads = {};
   // The sent copy in the document's place, and every other file it reads,
   // its comments blanked, kept for the page to draw it again.
@@ -116,12 +116,15 @@ export async function reviewPage(content, { id, file, reviewers }, src, { drawn,
   const { inlined } = exportHtml(sending, file, options);
   const { preview, page } = await pageScripts(src);
   const { stem } = parts(path.posix.basename(file));
-  const copy = { copy: id, file, reviewers, name: stem, reads, drawn: drawn ?? null, images: inlined, ...(send && { send }) };
+  const copy = { copy: id, file, reviewers, name: stem, reads, drawn: drawn ?? null, images: inlined, ...(send && { send }), ...(live && { live }) };
   const scripts = [{ text: preview }, { text: `window.ReviewCopy = ${json(copy)};\n` }, { text: page }];
   // It reaches the one address it sends to, if any, and nothing else.
   const { html } = exportHtml(sending, file, { ...options, scripts, ...(send && { policy: { connect: [send.url] } }) });
   return { name: `${stem}.review.html`, html };
 }
+
+// How many texts a live page keeps that it was drawn from, for asides sent from them.
+const LIVE_BASES = 50;
 
 /**
  * The reviewers `text`, the branch `file`, declares but `writer`, narrowed
@@ -223,7 +226,117 @@ export function createReviews(content) {
     return { path: record.file, copy: record.id, asides: count };
   }
 
+  /** The open live record of `file`, a branch, or null. */
+  const liveRecord = (file) => records().find((r) => r.kind === 'live' && r.open && r.file === file) ?? null;
+
+  /**
+   * The live record `id` and its branch as it is, `{ record, text, state }`,
+   * when it's served at `now`; null when it isn't, for whatever reason, so
+   * that a link that's gone says no more than one never made.
+   */
+  function served(id, now) {
+    const record = readRecord(id);
+    if (!record || record.kind !== 'live' || !record.open || record.merged) return null;
+    let text;
+    try {
+      ({ text } = content.read(record.file));
+    } catch {
+      return null;
+    }
+    const state = liveOf(text, now);
+    return state?.live ? { record, text, state } : null;
+  }
+
+  /**
+   * Takes the asides a live page sent, `{ base, changes }`, into its branch:
+   * written into the text the page was drawn from, `base`, kept by its
+   * hash, and from there into the branch as it is now. A change already
+   * taken, by its id, is left out, so a page that sends again after an
+   * answer it didn't get writes nothing twice.
+   */
+  function landLive(record, review, now = Date.now()) {
+    const { check, apply, added, insert, Refused } = asides();
+    if (record.merged) throw new Refused(`${record.file} was merged on ${record.merged.slice(0, 10)}: this aside came after, so there's nowhere to put it`);
+    const live = served(record.id, now);
+    if (!live) throw forbidden('This page isn\'t live any more: it takes no more asides');
+    const closes = openUntilOf(live.text);
+    if (closes != null && now >= closes) throw forbidden('This page closed for asides: it takes no more');
+    if (!record.bases.includes(review.base)) throw new Refused('This page was drawn from a text this reader doesn\'t know: load it again');
+    const base = content.base(review.base);
+    if (base == null) throw new Refused('This page was drawn from a text this reader no longer has: load it again');
+    if (!Array.isArray(review.changes) || !review.changes.length) throw new Refused('Asides sent from a page carry their asides');
+    if (review.changes.length > MAX_CHANGES) throw new Refused(`A page sends ${MAX_CHANGES} asides at most at once, not ${review.changes.length}`);
+    const taken = new Set(record.taken ?? []);
+    const fresh = review.changes.filter((c) => !taken.has(c?.id));
+    if (!fresh.length) return { path: record.file, copy: record.id, asides: 0 };
+    const alias = fresh[0]?.alias;
+    const who = record.reviewers.find((r) => r.alias === alias);
+    if (!who) throw new Refused(`This page is reviewed as someone it wasn't sent to: ${JSON.stringify(alias)}`);
+    const lines = base.split(/\r?\n/).length;
+    const checked = fresh.map((c) => check(c, { alias, lines }));
+    const { src } = apply(base, checked);
+    const blocks = added(base, src, { alias, name: who.name });
+    const current = content.read(record.file);
+    const written = content.write(record.file, insert(current.text, base, blocks, blankComments(current.text)), { baseMtime: current.mtime });
+    const at = new Date(now).toISOString();
+    writeRecord({ ...record, taken: [...taken, ...checked.map((c) => c.id)], reviewer: who.name, reviewed: record.file, reviewedMtime: written.mtime, arrived: at });
+    return { path: record.file, copy: record.id, asides: checked.length };
+  }
+
   const reviews = {
+    /**
+     * The live page of `file`, a branch: its address's id, `{ id }`, made
+     * the first time it's asked for and the same from then on, till the
+     * branch is merged or put in the trash. Refused when the branch isn't
+     * live now, saying why.
+     */
+    liveLink(file, { writer = '', now = Date.now() } = {}) {
+      if (!DOC_EXTS.has(path.posix.extname(String(file)).toLowerCase())) throw new PathError(`not a document: ${file}`);
+      const { text } = content.read(file);
+      const state = liveOf(text, now);
+      if (!state) throw new PathError(`${file} has no live-until: add one, such as live-until: 2026-11-27`);
+      if (!state.live) throw new PathError(`${file} isn't live: ${state.why}`);
+      if (isDeck(text)) throw new PathError('A deck can\'t be a live review page yet: its asides can\'t be written from a slide');
+      const reviewers = reviewersOf(file, text, writer, baseOf(text));
+      const had = liveRecord(file);
+      if (had) {
+        if (JSON.stringify(had.reviewers) !== JSON.stringify(reviewers)) writeRecord({ ...had, reviewers });
+        return { id: had.id };
+      }
+      const id = crypto.randomBytes(16).toString('base64url');
+      const token = crypto.randomBytes(32).toString('base64url');
+      writeRecord({ id, file, kind: 'live', reviewers, issued: new Date(now).toISOString(), open: true, token, tokenHash: hash(token), bases: [], taken: [] });
+      return { id };
+    },
+
+    /**
+     * The live page `id`, drawn from its branch as it is now, sending to
+     * `send`, the address of the door its asides come back by: `{ html }`,
+     * or null when it isn't served.
+     */
+    async livePage(id, { send, writer = '', now = Date.now() }) {
+      const live = served(id, now);
+      if (!live) return null;
+      const { record, text } = live;
+      const reviewers = reviewersOf(record.file, text, writer, baseOf(text));
+      const drawnFrom = blankComments(text);
+      const base = content.keepBase(drawnFrom);
+      const bases = [...record.bases.filter((b) => b !== base), base].slice(-LIVE_BASES);
+      writeRecord({ ...record, reviewers, bases });
+      const closes = openUntilOf(text);
+      const until = live.state.until;
+      const { html } = await reviewPage(content, { ...record, reviewers }, drawnFrom, {
+        send: { url: send, token: record.token },
+        live: { base, until, closed: closes != null && now >= closes },
+      });
+      return { html };
+    },
+
+    /** Keeps that `file`, a branch, was put in the trash: its live page is gone. */
+    trashed(file) {
+      for (const r of records().filter((x) => x.file === file && x.open && x.kind === 'live')) writeRecord({ ...r, open: false });
+    },
+
     /** The reviewers `file` declares, `[{ alias, name }]`. */
     reviewers(file) {
       return asides().key(content.read(file).text).reviewers;
@@ -290,15 +403,17 @@ export function createReviews(content) {
      * (#69) with `token`: refused, 403, unless that's the token the copy
      * was issued with and the copy is still open; then the changes are
      * written into what the copy carried, checked one at a time, and taken
-     * into the branch as an imported copy is.
+     * into the branch as an imported copy is. A live page's, `{ copy, base,
+     * changes }`, as `landLive` takes them.
      */
-    receive(review, token) {
+    receive(review, token, { now = Date.now() } = {}) {
       const record = readRecord(review?.copy);
       const given = typeof token === 'string' && TOKEN.test(token) ? Buffer.from(hash(token), 'hex') : null;
       const kept = record?.tokenHash ? Buffer.from(record.tokenHash, 'hex') : null;
       if (!given || !kept || given.length !== kept.length || !crypto.timingSafeEqual(given, kept)) {
         throw forbidden('This reader takes no review of that copy with that token');
       }
+      if (record.kind === 'live') return landLive(record, review, now);
       if (!record.open && !record.merged) throw forbidden('The writer has closed this copy: it takes no more reviews');
       const { check, apply, Refused } = asides();
       if (!Array.isArray(review.changes) || !review.changes.length) throw new Refused('A review sent back carries its asides');

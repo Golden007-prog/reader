@@ -18,6 +18,13 @@
  * written into the source it carries and `back` saying who sent it and
  * when, for the writer to import. That copy opens as it was sent back,
  * with nothing more to write or send.
+ *
+ * A live page (`copy.live`, `{ base, until, closed }`), served by reader at
+ * `/r/<id>`, is drawn from the branch as it is, and sends each aside as it's
+ * written, with the text it was drawn from, `base`; there's no Send back. One
+ * that couldn't be sent is kept here, and sent with the next, or by Send
+ * again, or, once the page has been drawn again from a newer text, as soon
+ * as it opens. Past its `open-until`, it's a record: nothing more is written.
  */
 
 import { render } from '../src/render.js';
@@ -32,12 +39,15 @@ const source = JSON.parse(document.getElementById('reader-source')?.textContent 
 const KEY = `reader-review:${copy?.copy}`;
 // A copy sent back as a file says who sent it, and when.
 const back = source?.back ?? null;
+// A live page, served by the writer's reader.
+const live = copy?.live ?? null;
 
 /** What's been written of this copy in this browser, who wrote it, and when it was sent back: `{ changes, who, sentAt }`. */
 function loaded() {
   if (back) return { changes: [], who: back.alias, sentAt: back.at };
   try {
     const kept = JSON.parse(localStorage.getItem(KEY));
+    if (kept && live) return { changes: Array.isArray(kept.changes) ? kept.changes : [], who: kept.who ?? null, sentAt: null, base: kept.base ?? null };
     if (kept && Array.isArray(kept.changes)) return { changes: kept.changes, who: kept.who ?? null, sentAt: kept.sentAt ?? null };
   } catch {
     /* none, or no storage here */
@@ -54,6 +64,14 @@ function keep() {
 }
 
 const state = loaded();
+// What a live page kept from when it was drawn from an older text, to send with that text.
+let earlier = null;
+if (live && state.base !== live.base) {
+  const unsent = state.changes.filter((c) => !c.sent);
+  if (unsent.length && state.base) earlier = { base: state.base, changes: unsent };
+  state.changes = [];
+}
+if (live) state.base = live.base;
 const reviewers = copy?.reviewers ?? [];
 if (!state.who && reviewers.length === 1) state.who = reviewers[0].alias;
 /** Who's reviewing, `{ alias, name }`, once known. */
@@ -76,8 +94,14 @@ const BACKDROP_URL = /(background-image: url\(&quot;)(.*?)(&quot;\))/g;
 const inline = (m, before, src, after) => `${before}${copy.images?.[src] ?? src}${after}`;
 
 /** The page drawn again, as the copy with the reviewer's asides in it. */
+/** The changes as `apply` takes them, without what this page keeps of each. */
+const bare = (changes) => changes.map((c) => {
+  const { sent, ...change } = c;
+  return sent === undefined ? c : change;
+});
+
 function draw() {
-  page = asides.apply(source.src, state.changes);
+  page = asides.apply(source.src, bare(state.changes));
   const read = (rel) => {
     if (Object.hasOwn(copy.reads ?? {}, rel)) return copy.reads[rel];
     throw new Error(`${rel} wasn't sent with the copy`);
@@ -105,14 +129,15 @@ function textOf(at) {
 /** The composer's sink: an aside kept as a change to the copy, and the page drawn with it. */
 function sink(record) {
   if (state.sentAt) throw new Error('This copy has been sent back: nothing more can be sent from it.');
+  if (live?.closed) throw new Error('This page is closed for asides: it takes no more.');
   const why = asides.textRefused(record.text.trim());
   if (why) throw new Error(`It can’t be sent back as it is: ${why}.`);
   const line = asides.sentLine(page.src, page.origin, record.line);
   if (line == null) throw new Error('That line isn’t one of the copy’s.');
   const change = asides.check({ kind: 'aside', id: newId(), ...record, line, lineText: textOf(page.origin.indexOf(line)), text: record.text.trim() }, { alias: who()?.alias, lines: lines() });
-  const changes = [...state.changes, change];
+  const changes = [...state.changes, live ? { ...change, sent: false } : change];
   try {
-    asides.apply(source.src, changes);
+    asides.apply(source.src, bare(changes));
   } catch (err) {
     throw new Error(plain(err), { cause: err });
   }
@@ -121,6 +146,7 @@ function sink(record) {
   // Once the composer has closed, as it does when the sink takes its aside,
   // so it isn't kept over the drawing and opened again.
   setTimeout(draw);
+  if (live) flush();
 }
 
 // What's kept, written in again, less any that no longer can be.
@@ -128,7 +154,7 @@ function settle() {
   const good = [];
   for (const c of state.changes) {
     try {
-      asides.apply(source.src, [...good, c]);
+      asides.apply(source.src, bare([...good, c]));
       good.push(c);
     } catch {
       /* left out */
@@ -190,8 +216,25 @@ function tell() {
     said.textContent = note || `Reviewed by ${me?.name ?? 'the reviewer'}, sent back on ${when}.`;
     return;
   }
+  if (live?.closed) {
+    pick.hidden = true;
+    send.hidden = true;
+    said.textContent = note || 'This page is closed for asides: it’s a record now.';
+    return;
+  }
   if (!me) {
     said.textContent = note || 'Who’s reviewing?';
+    return;
+  }
+  if (live) {
+    const waiting = state.changes.filter((c) => !c.sent).length + (earlier?.changes.length ?? 0);
+    send.hidden = !waiting;
+    send.disabled = sending;
+    send.textContent = 'Send again';
+    const done = mine() + state.changes.filter((c) => c.sent).length;
+    said.textContent = note || (waiting
+      ? `Reviewing as ${me.name}. ${plural(waiting)} not sent yet, kept here.`
+      : `Reviewing as ${me.name}. ${done ? `${plural(done)} sent` : 'Write an aside beside any line'}.`);
     return;
   }
   const count = n ? plural(n) : 'Write an aside beside any line';
@@ -205,12 +248,12 @@ const SEND_TIMEOUT = 15000;
  * POSTs `changes` to the writer's reader: null once it has them, or else
  * what kept them from it, to say.
  */
-async function post(changes) {
+async function post(changes, base) {
   let res;
   try {
     res = await fetch(copy.send.url, {
       method: 'POST',
-      body: JSON.stringify({ copy: copy.copy, token: copy.send.token, changes }),
+      body: JSON.stringify({ copy: copy.copy, token: copy.send.token, ...(base && { base }), changes: bare(changes) }),
       headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
       mode: 'cors',
       credentials: 'omit',
@@ -233,7 +276,44 @@ async function post(changes) {
 }
 
 
+/** How many asides and replies of the reviewer's the page was drawn with, each counted once. */
+function mine() {
+  const me = who();
+  if (!me) return 0;
+  const mark = new RegExp(`^[ \\t]*(~~?)${me.alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`);
+  let n = 0;
+  let last = null;
+  for (const line of source.src.split(/\r?\n/)) {
+    const m = mark.exec(line);
+    if (m && m[1] !== last) n++;
+    last = m ? m[1] : null;
+  }
+  return n;
+}
+
+// A live page's sending: what's not sent yet goes, and the next waits for it.
+let sending = false;
+async function flush() {
+  if (sending || !live || !copy.send) return;
+  sending = true;
+  tell();
+  let why = null;
+  if (earlier) {
+    why = await post(earlier.changes, earlier.base);
+    if (!why) earlier = null;
+  }
+  const unsent = state.changes.filter((c) => !c.sent);
+  if (!why && unsent.length) {
+    why = await post(unsent, live.base);
+    if (!why) for (const c of unsent) c.sent = true;
+  }
+  sending = false;
+  keep();
+  say(why ? `${why}: what’s not sent yet is kept here, and goes with your next aside, or by Send again.` : '');
+}
+
 send.addEventListener('click', async () => {
+  if (live) return flush();
   if (state.sentAt) return;
   if (!state.changes.length) return say('Nothing to send yet: write an aside beside a line first.');
   const changes = state.changes;
@@ -284,7 +364,7 @@ function sent() {
 // The composer, once it's known who's writing, while there's still something to send.
 let started = false;
 function start() {
-  if (started || back || state.sentAt || !who()) return;
+  if (started || back || state.sentAt || !who() || live?.closed) return;
   started = true;
   window.Asides.setUp({ sink, me: who().name });
   draw();
@@ -296,5 +376,6 @@ if (asides && copy && source) {
     settle();
     start();
     draw();
+    if (earlier && who()) flush();
   });
 }

@@ -59,6 +59,61 @@ export async function merge(p) {
 }
 
 /**
+ * Copies where the branch `p` is served as a live review page (its
+ * `live-until:`), as a reviewer reaches it; says so when only this machine
+ * can, or shows it when the clipboard won't take it.
+ */
+export async function copyLiveLink(p) {
+  // Asking for the link takes a save and a request, and by then a browser no
+  // longer counts the copy as the press's (Safari, or any page away from
+  // localhost): so the clipboard is given the link to come, in the press.
+  const asked = (async () => {
+    await saveIfOpen([p]);
+    return api('POST', '/api/live-link', { path: p });
+  })();
+  let copying;
+  if (typeof ClipboardItem === 'function' && navigator.clipboard?.write) {
+    const text = asked.then(({ url }) => new Blob([url], { type: 'text/plain' }));
+    copying = navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })]);
+    // Handled where it's awaited, below; marked so now, as it may be refused before then.
+    copying.catch(() => {});
+  }
+  try {
+    const { url, local } = await asked;
+    let copied = false;
+    try {
+      if (copying) await copying;
+      else await navigator.clipboard.writeText(url);
+      copied = true;
+    } catch {
+      copied = copyByHand(url);
+    }
+    const where = local ? ': it opens on this machine only, as reader is reached by no other name (start it with --tailscale)' : '';
+    toast(copied ? `copied the live page's link, ${url}${where}` : `the live page's link, which the browser wouldn't copy: ${url}${where}`);
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+/** Copies `text` the old way, through a selection, for a browser without the clipboard API: whether it did. */
+function copyByHand(text) {
+  const focused = document.activeElement;
+  const scratch = Object.assign(document.createElement('textarea'), { value: text });
+  scratch.style.cssText = 'position: fixed; left: -9999px;';
+  document.body.append(scratch);
+  scratch.select();
+  let ok;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  scratch.remove();
+  focused?.focus?.({ preventScroll: true });
+  return ok;
+}
+
+/**
  * Edit a row's name where it is. A file's row takes its name; a group's row
  * takes the name its versions share, and renames them all; a version's row,
  * in a group's list, takes the version's own name.
