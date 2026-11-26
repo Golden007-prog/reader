@@ -224,15 +224,19 @@
 .gm-key-unread { font-weight: 600; }
 .gm-key-sign, .gm-key-line { color: var(--gm-warning); }
 
-/* ---------- the composer (gh-320) --------------------------------------- */
+/* ---------- the composer (gh-320, gh-327) ------------------------------- */
 
-/* An aside written from the page: a button beside the line the pointer is
- * level with, out of sight till it's near or the keyboard is on it, and
- * the composer it opens, over the margin, level with its line. Drawn in the
- * page's own ink and paper, its marks in a control's ink, 3:1 on the paper
- * (src/columns.css's --gm-control-ink), and in the system's colours where
- * they're forced; everything pressed is 24 pixels square or more. */
-.gm-doc:has(.gm-compose-add, .gm-compose-beside) { position: relative; }
+/* An aside written from the page: beside the line the pointer is level
+ * with, out of sight till it's near or the keyboard is on it, the writing
+ * voice's own chip, hollow, where its aside's chip will sit (a hollow `+`
+ * in the writer's own voice, which has no chip); pressed, the aside is
+ * written in place, in the margin's flow, in the aside's own type, its chip
+ * filled in. Drawn in the page's own ink and paper, its marks in a
+ * control's ink, 3:1 on the paper (src/columns.css's --gm-control-ink), or
+ * a key's colour, which reads on the paper as a chip does; in the system's
+ * colours where they're forced; everything pressed is 24 pixels square or
+ * more. */
+.gm-doc:has(.gm-compose-add) { position: relative; }
 .gm-compose-add {
   position: absolute;
   z-index: 2;
@@ -248,29 +252,85 @@
   font: 700 16px/1 var(--gm-sans);
   cursor: pointer;
 }
-.gm-compose-add::after { content: "+"; }
+.gm-compose-add:not(.gm-compose-as)::after { content: "+"; }
+/* A reviewer's: their chip's shape and name, hollow, in their colour. */
+.gm-compose-add.gm-compose-as {
+  width: auto;
+  min-width: 24px;
+  padding: 0 var(--gm-space-3);
+  border-radius: 3px;
+  border-color: var(--by);
+  font: 600 12px/1 var(--gm-sans);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+/* An author's own colour isn't kept readable on a border, so the control's ink is. */
+.gm-compose-add.gm-compose-as.gm-own { border-color: var(--gm-control-ink); }
 .gm-compose-add:not(.gm-on):not(:focus-visible) { opacity: 0; }
 .gm-compose-add:hover { color: var(--gm-ink); border-color: var(--gm-ink); }
 .gm-compose-add[hidden] { display: none; }
-.gm-composer {
+/* The aside being written: an aside's cell, or a reply at its thread's end. */
+.gm-composer { position: relative; }
+.gm-compose-reply {
+  margin: var(--gm-space-3) 0 0 var(--gm-space-6);
+  padding-left: var(--gm-space-4);
+  border-left: 2px solid var(--gm-aside-rule);
+}
+.gm-compose-words { margin: 0 0 var(--gm-space-1); font-style: normal; color: var(--gm-ink-soft); }
+.gm-compose-row { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--gm-space-1); }
+.gm-compose-by:empty { display: none; }
+.gm-compose-by { margin-right: 0; }
+.gm-compose-by button { cursor: pointer; min-height: 24px; min-width: 24px; vertical-align: baseline; }
+.gm-compose-by .gm-topic { background: none; font-size: 0.8em; }
+.gm-compose-mark {
+  font: 600 0.8em/1.5 var(--gm-sans);
+  margin: 0 var(--gm-space-2) var(--gm-space-1) 0;
+  padding: 0 var(--gm-space-3);
+  border: 1px dashed var(--gm-control-ink);
+  border-radius: 3px;
+  background: none;
+  color: var(--gm-ink);
+}
+.gm-composer textarea {
   box-sizing: border-box;
-  margin: var(--gm-space-3) 0;
-  padding: var(--gm-space-4);
+  flex: 1 1 8em;
+  min-width: 8em;
+  min-height: 24px;
+  margin: 0;
+  padding: 0 0 var(--gm-space-1);
+  border: 0;
+  border-bottom: 1.5px solid var(--gm-control-ink);
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  overflow: hidden;
+  resize: none;
+}
+.gm-composer textarea:focus { outline: none; border-bottom-color: var(--gm-accent); }
+.gm-compose-list {
+  position: absolute;
+  z-index: 4;
+  left: 0;
+  right: 0;
+  margin-top: var(--gm-space-1);
+  padding: var(--gm-space-1) 0;
   border: 1.5px solid var(--gm-control-ink);
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--gm-paper);
   color: var(--gm-ink);
-  font: 0.86rem/1.4 var(--gm-sans);
+  font: 0.86rem/1.3 var(--gm-sans);
+  font-style: normal;
 }
-.gm-composer.gm-compose-beside {
-  position: absolute;
-  z-index: 3;
-  margin: 0;
-}
-.gm-compose-head { margin: 0 0 var(--gm-space-3); font-weight: 600; }
-.gm-compose-topics { display: flex; flex-wrap: wrap; gap: var(--gm-space-2); margin-bottom: var(--gm-space-3); }
-.gm-composer button,
-.gm-composer select,
+.gm-compose-list[hidden] { display: none; }
+.gm-compose-option { box-sizing: border-box; min-height: 24px; padding: var(--gm-space-1) var(--gm-space-3); cursor: pointer; }
+.gm-compose-option[aria-selected="true"] { background: var(--gm-ink); color: var(--gm-paper); }
+.gm-compose-error { margin: var(--gm-space-2) 0 0; color: var(--gm-ink); font-weight: 600; font-style: normal; }
+.gm-compose-error[hidden] { display: none; }
+.gm-compose-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gm-space-3); margin-top: var(--gm-space-2); font-style: normal; }
+.gm-compose-how { color: var(--gm-ink-soft); font-size: 0.86em; }
+.gm-compose-write,
 .gm-reply-add {
   box-sizing: border-box;
   min-height: 24px;
@@ -283,39 +343,22 @@
   font: 600 0.8rem/1 var(--gm-sans);
   cursor: pointer;
 }
-.gm-composer select { border-radius: 4px; }
-.gm-compose-topics button[aria-pressed="true"] { background: var(--gm-ink); color: var(--gm-paper); border-color: var(--gm-ink); }
-.gm-compose-style { display: block; margin-bottom: var(--gm-space-3); }
-.gm-composer textarea {
-  box-sizing: border-box;
-  display: block;
-  width: 100%;
-  min-height: 4.5em;
-  padding: var(--gm-space-3);
-  border: 1.5px solid var(--gm-control-ink);
-  border-radius: 4px;
-  background: var(--gm-paper);
-  color: var(--gm-ink);
-  font: inherit;
-  resize: vertical;
-}
-.gm-compose-error { margin: var(--gm-space-3) 0 0; color: var(--gm-ink); font-weight: 600; }
-.gm-compose-error[hidden] { display: none; }
-.gm-compose-actions { display: flex; gap: var(--gm-space-3); margin-top: var(--gm-space-3); }
 .gm-compose-write { background: var(--gm-ink); color: var(--gm-paper); border-color: var(--gm-ink); }
 .gm-reply-add::after { content: "Reply"; }
 .gm-reply-add { display: block; margin-top: var(--gm-space-3); background: none; color: var(--gm-ink-soft); }
-.gm-composer :focus-visible,
+.gm-reply-add[hidden] { display: none; }
+.gm-composer button:focus-visible,
 .gm-compose-add:focus-visible,
 .gm-reply-add:focus-visible { outline: 2px solid var(--gm-accent); outline-offset: 2px; }
 @media (forced-colors: active) {
-  .gm-compose-add, .gm-composer, .gm-composer button, .gm-composer select, .gm-composer textarea, .gm-reply-add {
+  .gm-compose-add, .gm-compose-write, .gm-compose-mark, .gm-compose-by button, .gm-composer textarea, .gm-reply-add {
     border-color: ButtonText;
     background: ButtonFace;
     color: ButtonText;
   }
-  .gm-composer { background: Canvas; color: CanvasText; }
-  .gm-compose-topics button[aria-pressed="true"], .gm-compose-write { background: Highlight; color: HighlightText; border-color: Highlight; }
+  .gm-compose-list { background: Canvas; color: CanvasText; border-color: CanvasText; }
+  .gm-compose-option[aria-selected="true"], .gm-compose-write { background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none; }
+  .gm-composer textarea:focus { border-bottom-color: Highlight; }
 }
 @media print {
   .gm-compose-add, .gm-composer, .gm-reply-add { display: none; }

@@ -78,8 +78,16 @@ async function open(html, { storage = {} } = {}) {
   const write = async (text, { topics = [] } = {}) => {
     const form = $('div.gm-composer');
     assert.ok(form, 'the composer is open');
-    for (const t of topics) click(form.querySelector(`.gm-compose-topics button[data-alias="${t}"]`));
-    form.querySelector('textarea').value = text;
+    const area = form.querySelector('textarea');
+    // Each topic taken from the `#` list, by its name (gh-327).
+    for (const t of topics) {
+      const { name } = JSON.parse($('.gm-compose-key').dataset.key).topics.find((x) => x.alias === t);
+      area.value = `#${name}`;
+      area.setSelectionRange(area.value.length, area.value.length);
+      area.dispatchEvent(new window.Event('input', { bubbles: true }));
+      click([...form.querySelectorAll('.gm-compose-list [role="option"]')].find((o) => o.textContent === name));
+    }
+    area.value = text;
     form.querySelector('button.gm-compose-write').click();
     for (let i = 0; i < 5; i++) await settle();
     await new Promise((r) => setTimeout(r, 10));

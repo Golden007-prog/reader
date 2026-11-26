@@ -353,7 +353,12 @@
       beside: margin.left >= speaker.right - 1,
     };
   }
-  /** Puts the button beside `el`'s line, about `words` in it when some are chosen. */
+  /**
+   * Puts the button beside `el`'s line, about `words` in it when some are
+   * chosen: the writing voice's own chip, hollow, at the margin's edge
+   * where its aside's chip will sit, or, in the writer's own voice, which
+   * has no chip, a hollow `+`.
+   */
   function aim(el, { words = null, nth = null, y = null, on = true } = {}) {
     if (!can() || !el) return hide();
     const margin = marginOf(el);
@@ -363,9 +368,21 @@
     target = { el, line: lineNo(el), words, nth };
     b.hidden = false;
     b.classList.toggle('gm-on', on);
+    const who = voice(keyOf());
+    chipOf(b, who);
+    b.textContent = who ? who.name : '';
     b.setAttribute('aria-label', words ? `Write an aside about “${words}”` : 'Write an aside about this line');
     b.title = b.getAttribute('aria-label');
-    b.style.left = `${placeBy(b, el, y).gutter}px`;
+    const at = placeBy(b, el, y);
+    const left = who && at.beside ? at.margin : at.gutter;
+    b.style.left = `${Math.max(0, Math.min(left, at.width - (b.offsetWidth || 24)))}px`;
+  }
+  /** Draws `node` in `who`'s colour, as their chip is, or in none. */
+  function chipOf(node, who) {
+    node.classList.toggle('gm-compose-as', Boolean(who));
+    node.classList.toggle('gm-own', Boolean(who?.own));
+    if (who?.color) node.style.setProperty('--by', who.color);
+    else node.style.removeProperty('--by');
   }
   // Out of sight till the pointer's near, though the keyboard still finds it.
   function hide() {
@@ -422,62 +439,82 @@
     return { el, words, nth: Math.max(nth, 1) };
   }
 
-  // The composer itself, under the line in its margin, or under the thread.
+  // The composer itself (gh-327): the aside written in place, in the
+  // margin, as it'll read, its chip filled in at its head and the text
+  // typed after it in the aside's own type; a reply the same, at the end of
+  // its thread. `#` in the text lists the page's topics, by name, and for
+  // words selected the ways to mark them, under it; one taken shows as a
+  // chip at the head and leaves no `#` behind, and Esc leaves a plain `#`.
+  // ⌘↵, Write, or leaving it writes it; Esc takes it away. It's in the
+  // margin's flow, under the asides about lines before its own, so it
+  // covers none of them.
   let form = null;
   let opened = null;   // what it's about, `{ line, words, nth, reply }`, and where it came from
+  let made = 0;        // for the ids the `#` list's options go by
   function open(about, kept = {}) {
     close({ focus: false });
     const key = keyOf();
     if (!key || !can()) return;
     const who = voice(key);
     opened = about;
+    const id = `gm-compose-${++made}`;
     // Not a <form>: the frame's sandbox submits none, so Write does it.
     form = document.createElement('div');
-    form.className = 'gm-composer';
+    form.className = about.reply ? 'gm-composer gm-compose-reply' : 'gm-composer gm-aside-cell';
+    if (who) form.classList.add('gm-attributed');
+    chipOf(form, who);
+    form.classList.remove('gm-compose-as', 'gm-own');
     form.setAttribute('role', 'form');
     form.setAttribute('aria-label', about.reply ? 'Reply' : 'Aside');
     const what = about.reply ? 'Reply' : about.words ? `About “${about.words}”` : 'Aside';
+    // What it is and whose, said, as the chip and the place show it.
     const head = document.createElement('p');
-    head.className = 'gm-compose-head';
+    head.className = 'gm-compose-head vh';
     head.textContent = `${what}, ${who ? `as ${who.name}` : 'your own'}`;
     form.append(head);
-    // The topics it can be about, each a toggle.
-    if (key.topics.length) {
-      const topics = document.createElement('div');
-      topics.className = 'gm-compose-topics';
-      topics.setAttribute('role', 'group');
-      topics.setAttribute('aria-label', 'About');
-      for (const t of key.topics) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.dataset.alias = t.alias;
-        b.textContent = t.name;
-        b.setAttribute('aria-pressed', String((kept.topics ?? []).includes(t.alias)));
-        b.addEventListener('click', () => b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')));
-        topics.append(b);
-      }
-      form.append(topics);
-    }
-    // How to mark the words, when it's about some.
     if (about.words) {
-      const label = document.createElement('label');
-      label.className = 'gm-compose-style';
-      label.append('Mark them ');
-      const pick = document.createElement('select');
-      pick.name = 'style';
-      for (const [value, name] of [['', 'as the topic does'], ...key.styles.map((st) => [st, st])]) {
-        pick.append(Object.assign(document.createElement('option'), { value, textContent: name }));
-      }
-      pick.value = kept.style ?? '';
-      label.append(pick);
-      form.append(label);
+      const words = document.createElement('p');
+      words.className = 'gm-compose-words';
+      words.setAttribute('aria-hidden', 'true');
+      words.textContent = `“${about.words}”`;
+      form.append(words);
     }
+
+    const row = document.createElement('div');
+    row.className = 'gm-compose-row';
+    const by = document.createElement('span');
+    by.className = 'gm-by gm-compose-by';
+    if (who) {
+      const chip = document.createElement('span');
+      chip.className = `gm-who${who.own ? ' gm-own' : ''}`;
+      chip.textContent = who.name;
+      by.append(chip);
+    }
+    row.append(by);
     const text = document.createElement('textarea');
     text.name = 'text';
-    text.rows = 3;
-    text.setAttribute('aria-label', about.reply ? 'Reply' : 'Aside');
+    text.rows = 1;
+    text.setAttribute('aria-label', head.textContent);
+    text.setAttribute('aria-autocomplete', 'list');
+    text.setAttribute('aria-controls', `${id}-list`);
+    text.setAttribute('aria-describedby', `${id}-how`);
     text.value = kept.text ?? '';
-    form.append(text);
+    row.append(text);
+    form.append(row);
+
+    // The `#` list, and what it says it has, for a screen reader.
+    const list = document.createElement('div');
+    list.className = 'gm-compose-list';
+    list.id = `${id}-list`;
+    list.setAttribute('role', 'listbox');
+    list.setAttribute('aria-label', about.words ? 'Topics and marks' : 'Topics');
+    list.hidden = true;
+    form.append(list);
+    const status = document.createElement('p');
+    status.className = 'vh';
+    status.setAttribute('role', 'status');
+    form.append(status);
+
     const said = document.createElement('p');
     said.className = 'gm-compose-error';
     said.setAttribute('role', 'alert');
@@ -487,54 +524,204 @@
     actions.className = 'gm-compose-actions';
     const write = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Write', className: 'gm-compose-write' });
     write.addEventListener('click', () => submit());
-    const cancel = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Cancel', className: 'gm-compose-cancel' });
-    cancel.addEventListener('click', () => close());
-    actions.append(write, cancel);
+    const how = document.createElement('span');
+    how.className = 'gm-compose-how';
+    how.id = `${id}-how`;
+    how.textContent = key.topics.length || about.words ? '# for a topic · ⌘↵ writes · Esc takes it away' : '⌘↵ writes · Esc takes it away';
+    actions.append(write, how);
     form.append(actions);
 
+    for (const t of kept.topics ?? []) {
+      const topic = key.topics.find((x) => x.alias === t);
+      if (topic) takeTopic(topic);
+    }
+    if (kept.style && about.words) takeMark(kept.style);
+
+    // The choices `#` lists for the words after it, and which is picked.
+    let choices = [];
+    let active = -1;
+    let dismissed = -1;   // where a `#` is that Esc left plain
+    function options() {
+      const taken = picked();
+      const marks = about.words ? key.styles.map((s) => ({ mark: s, name: s, label: `Mark: ${s}` })) : [];
+      return [...key.topics.filter((t) => !taken.includes(t.alias)).map((t) => ({ topic: t, name: t.name, label: t.name })), ...marks];
+    }
+    /** The `#` the caret is just after the word of, and that word: or null. */
+    function hashAt() {
+      if (text.selectionStart !== text.selectionEnd) return null;
+      const before = text.value.slice(0, text.selectionStart);
+      const m = before.match(/(?:^|\s)#([^\s#]*)$/);
+      if (!m) return null;
+      return { at: before.length - m[1].length - 1, q: m[1].toLowerCase() };
+    }
+    function update() {
+      const hash = hashAt();
+      if (!hash || hash.at === dismissed) {
+        if (!hash) dismissed = -1;
+        return shut();
+      }
+      const words = (s) => s.toLowerCase().split(/[\s-]+/);
+      choices = options().filter((o) => !hash.q || words(o.name).some((w) => w.startsWith(hash.q)) || (o.mark && 'mark'.startsWith(hash.q)));
+      if (!choices.length) return shut();
+      active = Math.min(Math.max(active, 0), choices.length - 1);
+      list.replaceChildren(...choices.map((o, i) => {
+        const opt = document.createElement('div');
+        opt.id = `${id}-opt-${i}`;
+        opt.className = o.mark ? 'gm-compose-option gm-compose-option-mark' : 'gm-compose-option';
+        opt.setAttribute('role', 'option');
+        opt.setAttribute('aria-selected', String(i === active));
+        opt.textContent = o.label;
+        opt.addEventListener('mousedown', (e) => e.preventDefault());
+        opt.addEventListener('click', () => take(i));
+        return opt;
+      }));
+      if (list.hidden) status.textContent = `${choices.length} to choose from: up and down, then Enter`;
+      list.hidden = false;
+      text.setAttribute('aria-activedescendant', `${id}-opt-${active}`);
+    }
+    function shut() {
+      list.hidden = true;
+      list.replaceChildren();
+      choices = [];
+      active = -1;
+      text.removeAttribute('aria-activedescendant');
+    }
+    function move(by) {
+      active = (active + by + choices.length) % choices.length;
+      update();
+    }
+    /** The choice taken: its chip at the head, and its `#` and word out of the text. */
+    function take(i) {
+      const o = choices[i];
+      const hash = hashAt();
+      if (!o || !hash) return shut();
+      const v = text.value;
+      let from = hash.at;
+      const to = text.selectionStart;
+      // One space kept where the `#` and its word were between two.
+      if (from > 0 && /\s/.test(v[from - 1]) && to < v.length && /\s/.test(v[to])) from--;
+      text.value = v.slice(0, from) + v.slice(to);
+      text.setSelectionRange(from, from);
+      if (o.topic) takeTopic(o.topic);
+      else takeMark(o.mark);
+      status.textContent = o.topic ? `About ${o.name}` : `Marked ${o.name}`;
+      shut();
+      fit();
+    }
+    /** The topic's chip at the head, which, pressed, takes it off. */
+    function takeTopic(t) {
+      if (picked().includes(t.alias)) return;
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = `gm-topic${t.own ? ' gm-own' : ''}`;
+      if (t.color) chip.style.setProperty('--topic', t.color);
+      chip.dataset.alias = t.alias;
+      chip.textContent = t.name;
+      chip.setAttribute('aria-label', `About ${t.name}: take it off`);
+      chip.addEventListener('click', () => { chip.remove(); text.focus({ preventScroll: true }); });
+      const mark = by.querySelector('.gm-compose-mark');
+      by.insertBefore(chip, mark);
+    }
+    /** The words' mark, one, as a chip after the topics. */
+    function takeMark(style) {
+      by.querySelector('.gm-compose-mark')?.remove();
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'gm-compose-mark';
+      chip.dataset.style = style;
+      chip.textContent = style;
+      chip.setAttribute('aria-label', `Marked ${style}: take it off`);
+      chip.addEventListener('click', () => { chip.remove(); text.focus({ preventScroll: true }); });
+      by.append(chip);
+    }
+    /** As tall as what's written. */
+    function fit() {
+      text.style.height = 'auto';
+      if (text.scrollHeight) text.style.height = `${text.scrollHeight}px`;
+    }
+
+    text.addEventListener('input', () => {
+      if (dismissed >= 0 && hashAt()?.at !== dismissed) dismissed = -1;
+      update();
+      fit();
+    });
+    text.addEventListener('click', update);
     form.addEventListener('keydown', (e) => {
-      // Its own keys, not the app's: Esc closes it, rather than leaving Work.
+      // Its own keys, not the app's: Esc closes the list, or the composer,
+      // rather than leaving Work.
+      const own = () => { e.preventDefault(); e.stopPropagation(); };
+      if (!list.hidden) {
+        if (e.key === 'ArrowDown') return void (own(), move(1));
+        if (e.key === 'ArrowUp') return void (own(), move(-1));
+        if ((e.key === 'Enter' && !e.metaKey && !e.ctrlKey) || e.key === 'Tab') return void (own(), take(active));
+        if (e.key === 'Escape') {
+          own();
+          dismissed = hashAt()?.at ?? -1;
+          return void shut();
+        }
+      }
       if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
+        own();
         close();
       } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-        e.preventDefault();
-        e.stopPropagation();
+        own();
         submit();
+      } else if (e.key === 'Backspace' && e.target === text && text.selectionStart === 0 && text.selectionEnd === 0) {
+        // Back past the start takes off the last chip taken.
+        const last = [...by.querySelectorAll('button')].at(-1);
+        if (last) {
+          own();
+          last.remove();
+        }
       }
     });
+    // Pressing its chips and its list keeps the keyboard in the text, as
+    // Safari wouldn't give it to a button pressed.
+    form.addEventListener('mousedown', (e) => {
+      if (e.target !== text) e.preventDefault();
+    });
+    // Leaving it writes it, or, with nothing written, takes it away; but
+    // not leaving the frame, for the source say, nor a render's taking it.
+    const mine = form;
+    form.addEventListener('focusout', () => {
+      setTimeout(() => {
+        if (form !== mine || !mine.isConnected || mine.contains(document.activeElement)) return;
+        if (document.hasFocus && !document.hasFocus()) return;
+        if (text.value.trim()) submit({ focus: false });
+        else close({ focus: false });
+      }, 0);
+    });
 
-    const margin = about.reply ? about.cell.parentElement : marginOf(about.el);
-    if (!margin) return void (form = null);
-    if (about.reply) about.cell.after(form);
-    else margin.prepend(form);
-    // Level with its line, over the margin, where the margin's beside the
-    // text; under the line, in the margin's place, where it isn't.
-    if (!about.reply) {
-      form.classList.add('gm-compose-beside');
-      const at = placeBy(form, about.el);
-      if (at.beside) {
-        // As wide as the margin, or a little wider, and kept on the page.
-        const width = Math.min(Math.max(at.marginWidth, 224), at.width);
-        form.style.width = `${width}px`;
-        form.style.left = `${Math.max(0, Math.min(at.margin, at.width - width))}px`;
-      } else {
-        form.classList.remove('gm-compose-beside');
-      }
-      // The button it came from is under it, out of sight till it's closed.
+    if (about.reply) {
+      const reply = about.cell.querySelector('.gm-reply-add');
+      if (reply) reply.hidden = true;
+      about.cell.insertBefore(form, reply);
+    } else {
+      const margin = marginOf(about.el);
+      if (!margin) return void (form = null);
+      // In the margin's flow, after the asides about the lines before its own.
+      const next = [...margin.querySelectorAll(':scope > .gm-aside-cell[data-thread]')].find((c) => Number(c.dataset.thread) > about.line);
+      margin.insertBefore(form, next ?? null);
+      // The button it came from is filled in, as the chip at its head.
       add?.classList.remove('gm-on');
     }
+    fit();
     text.focus({ preventScroll: true });
+    text.setSelectionRange(text.value.length, text.value.length);
+    form.scrollIntoView?.({ block: 'nearest' });
+    later();
   }
+
+  /** The aliases of the topics taken. */
+  const picked = () => [...(form?.querySelectorAll('.gm-compose-by .gm-topic[data-alias]') ?? [])].map((b) => b.dataset.alias);
 
   /** The record the composer says, as `writeAside` takes it. */
   function record() {
     const key = keyOf();
     const who = voice(key);
-    const topics = [...form.querySelectorAll('.gm-compose-topics button[aria-pressed="true"]')].map((b) => b.dataset.alias);
-    const style = form.querySelector('select[name="style"]')?.value || undefined;
-    const r = { line: opened.line, alias: who?.alias ?? '', topics, reply: Boolean(opened.reply), text: form.querySelector('textarea').value };
+    const topics = picked();
+    const style = form.querySelector('.gm-compose-mark')?.dataset.style || undefined;
+    const r = { line: opened.line, alias: who?.alias ?? '', topics, reply: Boolean(opened.reply), text: form.querySelector('textarea').value.trimEnd() };
     // A reviewer's aside is a thread to resolve; the writer's own is a note.
     if (r.alias && !r.reply) r.box = true;
     if (opened.words && !opened.reply) {
@@ -545,7 +732,7 @@
     return r;
   }
 
-  async function submit() {
+  async function submit({ focus = true } = {}) {
     if (!form) return;
     const said = form.querySelector('.gm-compose-error');
     const r = record();
@@ -563,7 +750,7 @@
       said.hidden = false;
       return;
     }
-    if (form === mine) close();
+    if (form === mine) close({ focus });
   }
 
   function close({ focus = true } = {}) {
@@ -572,9 +759,12 @@
     form.remove();
     form = null;
     opened = null;
+    const reply = from?.reply ? from.cell.querySelector('.gm-reply-add') : null;
+    if (reply) reply.hidden = false;
+    later();
     if (!focus) return;
     // The keyboard goes back to what opened it.
-    const back = from?.reply ? from.cell.querySelector('.gm-reply-add') : add;
+    const back = from?.reply ? reply : add;
     if (back?.isConnected) back.focus({ preventScroll: true });
   }
 
@@ -621,7 +811,7 @@
     keep() {
       if (!form) return null;
       const r = record();
-      return { about: { ...opened, el: null, cell: null }, text: r.text, topics: r.topics, style: r.style };
+      return { about: { ...opened, el: null, cell: null }, text: form.querySelector('textarea').value, topics: r.topics, style: r.style };
     },
     restore(root, kept) {
       form = null;
