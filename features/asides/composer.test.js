@@ -225,11 +225,35 @@ test("pressed, the aside is written in place: in the margin's flow, as an aside'
   assert.equal(form.querySelector('.gm-compose-by .gm-who').textContent, 'Josh');
   assert.equal(p.document.activeElement, form.querySelector('textarea'));
   assert.equal(form.querySelector('.gm-compose-topics, select'), null, 'no toggles and no picker');
-  // Before the asides about later lines, so it covers none of them.
+  // Where it'll be written: after the asides already about its line, as
+  // `writeAside` puts it under them, and before those about later lines.
   const p2 = page();
   const f2 = p2.beside(at('Two.'));
   const cells = [...f2.parentElement.children].filter((c) => c.matches('.gm-aside-cell'));
-  assert.ok(cells.indexOf(f2) < cells.findIndex((c) => c.dataset.thread), 'before the thread on a later line');
+  assert.ok(cells.indexOf(f2) > cells.findIndex((c) => c.dataset.thread), "after the aside already about Two.");
+  const p3 = page(DOC.replace('It says which ingredient, and how much.\n', 'It says which ingredient, and how much.\n~# How much?\n'));
+  const f3 = p3.beside(at('Every ticked'));
+  const c3 = [...f3.parentElement.children].filter((c) => c.matches('.gm-aside-cell'));
+  assert.ok(c3.indexOf(f3) < c3.findIndex((c) => c.dataset.thread), 'before the aside about the line after');
+});
+
+test("the hollow chip sits where its aside will be written, past the asides already about the line, not over them", () => {
+  const p = page();
+  const line = p.line(at('Two.'));
+  const cell = p.$('.gm-aside-cell[data-thread]');
+  const rect = (top, bottom) => () => ({ top, bottom, left: 0, right: 100, width: 100, height: bottom - top, x: 0, y: top });
+  line.getClientRects = () => [rect(100, 120)()];
+  line.getBoundingClientRect = rect(100, 120);
+  cell.getBoundingClientRect = rect(100, 150);
+  line.dispatchEvent(new p.window.PointerEvent('pointermove', { bubbles: true, clientY: 110 }));
+  const add = p.$('.gm-compose-add');
+  assert.ok(add.classList.contains('gm-compose-as'));
+  assert.ok(parseFloat(add.style.top) >= 150, `below Josh's aside about Two., not at ${add.style.top}`);
+  // A line with nothing beside it yet: level with it.
+  const first = p.line(at('Every ticked'));
+  first.getClientRects = () => [rect(40, 60)()];
+  first.dispatchEvent(new p.window.PointerEvent('pointermove', { bubbles: true, clientY: 50 }));
+  assert.equal(parseFloat(add.style.top), 40);
 });
 
 test('`#` lists the page\'s topics by name under the text; the arrows choose, Enter takes one as a chip, and no `#` is left', async () => {
@@ -305,6 +329,15 @@ test('leaving it writes it, and with nothing written takes it away', async () =>
   await left();
   assert.ok(!q.$('div.gm-composer'), 'taken away');
   assert.equal(q.edits().length, 0);
+});
+
+test("while a reply is written, the button beside the line is put away", () => {
+  const p = page();
+  p.line(at('Two.')).dispatchEvent(new p.window.PointerEvent('pointermove', { bubbles: true, clientY: 0 }));
+  assert.ok(p.$('.gm-compose-add').classList.contains('gm-on'));
+  p.click(p.$('.gm-aside-cell[data-thread] .gm-reply-add'));
+  assert.ok(p.$('div.gm-composer'), 'the reply is open');
+  assert.ok(!p.$('.gm-compose-add').classList.contains('gm-on'), 'the chip for a new aside is out of sight');
 });
 
 test("a thread's Reply is written in place at the thread's end, the Reply out of sight till it's done", () => {

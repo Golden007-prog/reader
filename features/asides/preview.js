@@ -329,6 +329,25 @@
   /** The row's margin cell, where what's beside a line goes. */
   const marginOf = (el) => el.closest('.gm-pair')?.children[1] ?? null;
   /**
+   * Where an aside about `el`'s line goes in its margin, as `writeAside`
+   * writes it: after the asides already about that line, before those
+   * about the lines after it. `{ margin, before, after }`, the cells it goes
+   * between, either null.
+   */
+  function slotOf(el) {
+    const margin = marginOf(el);
+    if (!margin) return null;
+    const line = lineNo(el);
+    // An aside's thread is its own line, so the asides about this line are
+    // those before the next line of the row's text.
+    const later = [...el.closest('.gm-pair').querySelectorAll(SPEAKER_LINE)].filter(aboutable).map(lineNo).filter((n) => n > line);
+    const next = later.length ? Math.min(...later) : Infinity;
+    const cells = [...margin.querySelectorAll(':scope > .gm-aside-cell[data-thread]')];
+    const before = cells.find((c) => Number(c.dataset.thread) > next) ?? null;
+    const after = cells.filter((c) => Number(c.dataset.thread) < next).at(-1) ?? null;
+    return { margin, before, after };
+  }
+  /**
    * Sets `node` level with `el`'s line (its row at `y`, if it wraps), in
    * the page's own units, as a slide is scaled: `{ gutter, margin }`, where
    * the text's column ends and where the margin's starts, from the left of
@@ -376,6 +395,16 @@
     const at = placeBy(b, el, y);
     const left = who && at.beside ? at.margin : at.gutter;
     b.style.left = `${Math.max(0, Math.min(left, at.width - (b.offsetWidth || 24)))}px`;
+    // In the margin, where the aside will be written: past the asides
+    // already about the line, rather than over them.
+    const after = who && at.beside ? slotOf(el)?.after : null;
+    if (after) {
+      const parent = b.offsetParent ?? document.body;
+      const box = parent.getBoundingClientRect();
+      const scale = box.width / (parent.offsetWidth || box.width) || 1;
+      const bottom = (after.getBoundingClientRect().bottom - box.top) / scale + parent.scrollTop;
+      if (bottom > parseFloat(b.style.top)) b.style.top = `${bottom + 2}px`;
+    }
   }
   /** Draws `node` in `who`'s colour, as their chip is, or in none. */
   function chipOf(node, who) {
@@ -697,14 +726,16 @@
       if (reply) reply.hidden = true;
       about.cell.insertBefore(form, reply);
     } else {
-      const margin = marginOf(about.el);
-      if (!margin) return void (form = null);
-      // In the margin's flow, after the asides about the lines before its own.
-      const next = [...margin.querySelectorAll(':scope > .gm-aside-cell[data-thread]')].find((c) => Number(c.dataset.thread) > about.line);
-      margin.insertBefore(form, next ?? null);
-      // The button it came from is filled in, as the chip at its head.
-      add?.classList.remove('gm-on');
+      const slot = slotOf(about.el);
+      if (!slot) return void (form = null);
+      // In the margin's flow, where it'll be written: after the asides
+      // about its line and those before, before those about later lines.
+      slot.margin.insertBefore(form, slot.before);
     }
+    // The button beside the line is put away while one's written: for an
+    // aside, it's filled in, as the chip at its head; for a reply, it'd
+    // sit over the reply.
+    add?.classList.remove('gm-on');
     fit();
     text.focus({ preventScroll: true });
     text.setSelectionRange(text.value.length, text.value.length);
