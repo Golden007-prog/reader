@@ -73,6 +73,32 @@ The row of a branch a review came back to says **review in** until you open it.
 Each copy carries a key of its own, which works once, and until the copy's closed or its branch merged.
 The copy can reach that one address and nothing else, and your reader takes only a review from it: of a copy still open, with that copy's key, of so many asides, and only so many times in ten minutes.
 
+## A live review page
+
+Rather than send a file, reader can serve the branch itself, for as long as you say.
+Add `live-until:` to a branch in `mode: commenting`, with a day, or a day and a time, as [`open-until:`](forms.md) takes them:
+
+```markdown
+---
+reviewer m: Maria
+mode: commenting
+live-until: 2026-11-27
+---
+```
+
+The byline says "Live until 2026-11-27", and the branch's row has a link icon, **Copy link**, which copies the page's address, `http://<your machine>:8734/r/k3v9q2…`.
+The address is made the first time you copy it, is the same from then on, and can't be guessed: whoever has the link can open the page, and no one else can find it.
+It's the address as the reviewer reaches your reader, so reader has to be reachable from where they are, with [`--tailscale`](install.md#from-another-device) say; without that, it opens on this machine only, and Copy link says so.
+
+The page is the review copy, served: drawn from the branch as it is each time it's opened, so your replies show when the reviewer opens it again.
+Each aside they write goes into the branch as soon as it's written, the same way a copy's do, and the bar counts what they've sent.
+One that can't be sent is kept in their browser, says so, and goes with their next, by **Send again**, or when they open the page again.
+A branch with an `open-until:` that has passed is shown as a record, with nothing more to write.
+
+The page is gone, its address answering as one that never was, once `live-until` has passed, or the branch is merged or moved to the trash, or isn't in `mode: commenting`.
+A branch with `live-until:` but no `mode: commenting` isn't served, and its byline says so.
+`live-until` is the branch's own, like `branch-of` and `mode`: merging leaves it out.
+
 ## Paper
 
 **`⌘P`** prints the open document as that file prints, saving it first. A

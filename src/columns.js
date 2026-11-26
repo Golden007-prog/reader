@@ -38,7 +38,7 @@ const CSS = fs.readFileSync(new URL('./columns.css', import.meta.url), 'utf8');
 // Front matter that's said elsewhere on the page, or is a setting, not
 // something to read: how a deck is timed, moved through, paged and printed
 // (src/slides.js, export.js), and what kind of document it is.
-const UNSHOWN = new Set(['title', 'author', 'date', 'tags', 'speaker', 'listener', 'background', 'accent', 'font', 'title-font', 'time', 'transition', 'paging', 'print', 'type', 'branch-of', 'mode']);
+const UNSHOWN = new Set(['title', 'author', 'date', 'tags', 'speaker', 'listener', 'background', 'accent', 'font', 'title-font', 'time', 'transition', 'paging', 'print', 'type', 'branch-of', 'mode', 'live-until']);
 
 // A key with an alias after it, `reviewer #` or `topic c` (not `week 3`), and a reviewer's.
 const ALIASED = /^(?:reviewer|topic)[ \t]\S$/;
@@ -163,6 +163,14 @@ function masthead(meta, docTitle, more = '', said = []) {
   const of = typeof meta['branch-of'] === 'string' && /^(.+)@[0-9a-f]+$/.exec(meta['branch-of'].trim())?.[1];
   if (of) bits.push(`<span class="gm-branch-of">Branch of ${escapeHtml(of)}</span>`);
   if (typeof meta.mode === 'string' && meta.mode.trim().toLowerCase() === 'commenting') bits.push('<span class="gm-mode">Commenting</span>');
+  // A live review page says until when, or why it can't be one (src/branches.js).
+  if (typeof meta['live-until'] === 'string' && meta['live-until'].trim()) {
+    const until = meta['live-until'].trim();
+    const commenting = typeof meta.mode === 'string' && meta.mode.trim().toLowerCase() === 'commenting';
+    bits.push(commenting
+      ? `<span class="gm-live">Live until ${escapeHtml(until)}</span>`
+      : `<span class="gm-live gm-live-off">Not live: live-until needs mode: commenting</span>`);
+  }
   bits.push(...extras, ...said);
 
   return `<header class="gm-masthead">

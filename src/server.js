@@ -24,6 +24,10 @@
  *   POST /api/import           { html } -> { path, copy, asides }: a review copy sent back as a file, its reviewer's asides
  *                              taken into its branch; refused, 422, naming what's wrong
  *   POST /api/merge            { path } -> { path, merged, trash }: a branch merged into its main version (src/merge.js)
+ *   POST /api/live-link        { path } -> { url, local }: where a branch with `live-until:` is served as a live review
+ *                              page, as a reviewer reaches it; `local` when only this machine can
+ *   GET  /r/<id>               a live review page (src/review.js), drawn from its branch as it is now; 404 once it
+ *                              isn't live; reached at any name reader answers to, a reviewer's (`--review-host`) too
  *   POST /api/render           { text, path? } -> { css, body, title, deck }
  *                              { text, path?, pages: true } -> for a deck, { css, title, deck, pages: [{ body, line }] }
  *   POST /api/slides           { text, path? } -> { css, title, slides: [{ body, notes, notesHtml, line, at, budget, plan, transition }], end }
@@ -93,7 +97,7 @@ import { extract, closesAt } from './page.js';
 import { slides, pages, isDeck, isSlides } from './slides.js';
 import { exportHtml } from './export.js';
 import { createReviews } from './review.js';
-import { modeOf } from './branches.js';
+import { modeOf, liveOf } from './branches.js';
 import { mergeInto } from './merge.js';
 import { version } from './version.js';
 import { note, NOTE, NoteError } from './soundfont.js';
@@ -116,6 +120,9 @@ const MAX_BODY = 20 * 1024 * 1024;
 // may be sent in a while, by one token and from one address (every request
 // there, refused or not).
 const SEND_BACK = '/api/send-back';
+// Where a live review page is served, `/r/<id>` (src/review.js).
+const LIVE = '/r/';
+const LIVE_ID = /^\/r\/([A-Za-z0-9_-]{16,64})$/;
 const SEND_BODY = 1024 * 1024;
 const SEND_LIMITS = { token: { max: 10, per: 10 * 60 * 1000 }, address: { max: 30, per: 10 * 60 * 1000 } };
 
@@ -403,6 +410,7 @@ export function createServer({ root, allowHosts = [], reviewHosts = [], now = Da
     // A review sent back, at any name reader answers to; at a reviewer's,
     // that, and nothing else.
     if (route === SEND_BACK) return sendBack(req, res);
+    if (route.startsWith(LIVE)) return serveLive(req, res, route);
     if (!hosts.has(host)) return send(res, 403, 'forbidden host', 'text/plain');
     // The same machine, by the one loopback name a policy can't name; by
     // localhost, which is ::1 too, when that's all that's listened on.
@@ -423,7 +431,13 @@ export function createServer({ root, allowHosts = [], reviewHosts = [], now = Da
         const files = content.dated();
         // A reviewed file a review was sent back to says when it came.
         const arrived = reviews.arrivals();
-        const listed = arrived.size ? files.map((f) => (arrived.has(f.path) ? { ...f, arrived: arrived.get(f.path) } : f)) : files;
+        // A branch with live-until says whether it's live now, and if not, why.
+        const at = now();
+        const listed = files.map(({ liveText, ...f }) => ({
+          ...f,
+          ...(arrived.has(f.path) && { arrived: arrived.get(f.path) }),
+          ...(liveText != null && { live: liveOf(liveText, at) }),
+        }));
         return sendJson(res, { files: listed, today: day, starts: content.startable(day, files) });
       }
       if (route === '/api/start-day') {
@@ -515,7 +529,16 @@ export function createServer({ root, allowHosts = [], reviewHosts = [], now = Da
     }
     if (route === '/api/promote' && req.method === 'POST') return sendJson(res, content.promote(body.path, body.base));
     if (route === '/api/rename' && req.method === 'POST') return sendJson(res, content.rename(body.moves));
-    if (route === '/api/trash' && req.method === 'POST') return sendJson(res, content.trash(body.path));
+    if (route === '/api/trash' && req.method === 'POST') {
+      const out = content.trash(body.path);
+      reviews.trashed(body.path);
+      return sendJson(res, out);
+    }
+    if (route === '/api/live-link' && req.method === 'POST') {
+      const { id } = reviews.liveLink(body.path, { writer: await writing, now: now() });
+      const at = reachable(req);
+      return sendJson(res, { url: `${at.origin}${LIVE}${id}`, local: at.local });
+    }
     if (route === '/api/restore' && req.method === 'POST') return sendJson(res, content.restore(body.trash));
     if (route === '/api/extract' && req.method === 'POST') return sendJson(res, content.extract(body.path, body));
     if (route === '/api/unextract' && req.method === 'POST') return sendJson(res, content.unextract(body.path, body));
@@ -530,11 +553,40 @@ export function createServer({ root, allowHosts = [], reviewHosts = [], now = Da
    * Not by an IPv6 address, which a page's policy can't name.
    */
   function sendBackFor(req) {
+    const at = reachable(req);
+    return at.local ? null : `${at.origin}${SEND_BACK}`;
+  }
+
+  /**
+   * The origin a reviewer reaches this reader by, for a page of the app's
+   * at `req`: as `sendBackFor` says, `{ origin, local }`, `local` when
+   * there's no name but this machine's, and `origin` this machine's then.
+   */
+  function reachable(req) {
     const [review] = reviewing;
-    if (review) return `${review.origin ?? `http://${review.name}:${portOf(req)}`}${SEND_BACK}`;
+    if (review) return { origin: review.origin ?? `http://${review.name}:${portOf(req)}`, local: false };
     const name = nameOf(req);
     const other = LOOPBACK.has(name) || name.startsWith('[') ? allowHosts.map((h) => h.toLowerCase()).find((h) => !LOOPBACK.has(h) && !h.startsWith('[')) : name;
-    return other ? `http://${other}:${portOf(req)}${SEND_BACK}` : null;
+    if (other) return { origin: `http://${other}:${portOf(req)}`, local: false };
+    return { origin: `http://${name.startsWith('[') ? '127.0.0.1' : name}:${portOf(req)}`, local: true };
+  }
+
+  /**
+   * A live review page (src/review.js), at any name reader answers to:
+   * drawn from its branch as it is now, sending its asides to this same
+   * origin's door, or a reviewer's name for reader's, if it was reached by
+   * one with an origin of its own (a proxy's). 404, saying no more, for
+   * one that isn't, or is no longer, live.
+   */
+  async function serveLive(req, res, route) {
+    if (!['GET', 'HEAD'].includes(req.method)) return send(res, 405, 'method not allowed', 'text/plain', { Allow: 'GET' });
+    const id = LIVE_ID.exec(route)?.[1];
+    const host = nameOf(req);
+    const by = reviewing.find((r) => r.name === host);
+    const origin = by?.origin ?? `http://${host.startsWith('[') ? '127.0.0.1' : host}:${portOf(req)}`;
+    const page = id && await reviews.livePage(id, { send: `${origin}${SEND_BACK}`, writer: await writing, now: now() });
+    if (!page) return send(res, 404, 'not found', 'text/plain');
+    return send(res, 200, page.html, TYPES['.html'], { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' });
   }
 
   /**
@@ -564,14 +616,14 @@ export function createServer({ root, allowHosts = [], reviewHosts = [], now = Da
     if (req.method !== 'POST') return send(res, 405, 'method not allowed', 'text/plain', { Allow: 'POST' });
     if (!/^text\/plain\s*(;|$)/i.test(req.headers['content-type'] || '')) return send(res, 415, 'expected text/plain', 'text/plain');
     const body = await readJson(req, SEND_BODY);
-    if (typeof body.copy !== 'string' || typeof body.token !== 'string' || !Array.isArray(body.changes)) {
-      throw badRequest('A review sent back is { copy, token, changes }');
+    if (typeof body.copy !== 'string' || typeof body.token !== 'string' || !Array.isArray(body.changes) || (body.base != null && typeof body.base !== 'string')) {
+      throw badRequest('A review sent back is { copy, token, changes }, and a live page\'s its base too');
     }
     const again = sends.token(body.token);
     if (again) return tooMany(res, again);
     let taken;
     try {
-      taken = reviews.receive({ copy: body.copy, changes: body.changes }, body.token);
+      taken = reviews.receive({ copy: body.copy, changes: body.changes, ...(body.base != null && { base: body.base }) }, body.token, { now: now() });
     } catch (err) {
       if (err.status && err.status !== 500) throw err;
       // What went wrong here is the writer's to see, not the sender's.

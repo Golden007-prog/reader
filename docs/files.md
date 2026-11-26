@@ -222,6 +222,9 @@ a branch merges once. If the main version has changed since you branched,
 the two are merged line by line, as git merges: changes to different lines
 are both kept. If you both changed the same lines, or added lines at the
 same place, it's refused, naming them, and the branch stays.
+A branch is how a document goes out for [review](exporting.md#a-review-copy), as a copy or as a
+[live page](exporting.md#a-live-review-page), with `live-until:`, whose row has a
+link icon to copy its address.
 
 ## Renaming and deleting
 
