@@ -17,7 +17,7 @@ import { setSaveState, updateCounts, toast } from './status.js';
 import { updatePresentable } from './deck.js';
 import { openIn, listSeen, showList, toggleDrawer } from './modes.js';
 import { folderView, filtered, findGroup, groupOf, hasFolder, dirOf, splitPath } from './versions.js';
-import { branch, rename, trash, promote } from './manage.js';
+import { branch, rename, trash, promote, merge } from './manage.js';
 import { drawOutline, entryKey, pickKey } from './outline.js';
 import { startToday } from './starting.js';
 import { drawCopy } from './copying.js';
@@ -249,6 +249,7 @@ function versionItem(group, v) {
   fileButton(b, v.file.path);
   const md = v.file.type === 'md';
   li.append(b, actions([
+    md && v.variant && action('merge', `Merge ${v.variant} into the main version`, () => merge(v.file.path)),
     md && v.variant && action('promote', `Make ${v.variant} the main version`, () => promote(v.file.path, group.name)),
     md && action('branch', 'Branch: copy as another version', () => branch(v.file.path)),
     md && exportLink(v.file.path),

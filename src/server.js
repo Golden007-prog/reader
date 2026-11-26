@@ -26,6 +26,7 @@
  *   POST /api/review-copy/close   { copy } -> { copy, open: false }: no review of it is taken from now on
  *   POST /api/review           { review } -> { path, copy, changes }: a review sent back, `story.<reviewer>.review`, checked
  *                              against its copy and written as `story.<reviewer>.md`; refused, 422, naming what's wrong
+ *   POST /api/merge            { path } -> { path, merged, trash }: a branch merged into its main version (src/merge.js, #27)
  *   POST /api/render           { text, path? } -> { css, body, title, deck }
  *                              { text, path?, pages: true } -> for a deck, { css, title, deck, pages: [{ body, line }] }
  *   POST /api/slides           { text, path? } -> { css, title, slides: [{ body, notes, notesHtml, line, at, budget, plan, transition }], end }
@@ -95,6 +96,7 @@ import { extract, closesAt } from './page.js';
 import { slides, pages, isDeck, isSlides } from './slides.js';
 import { exportHtml } from './export.js';
 import { createReviews } from './review.js';
+import { mergeInto } from './merge.js';
 import { version } from './version.js';
 import { note, NOTE, NoteError } from './soundfont.js';
 import { devInfo } from './dev.js';
@@ -508,6 +510,7 @@ export function createServer({ root, allowHosts = [], reviewHosts = [], now = Da
       return sendJson(res, reviews.close(body.copy));
     }
     if (route === '/api/review' && req.method === 'POST') return sendJson(res, reviews.import(body.review));
+    if (route === '/api/merge' && req.method === 'POST') return sendJson(res, mergeInto(content, body.path));
     if (route === '/api/new' && req.method === 'POST') {
       return sendJson(res, content.create(body.name));
     }

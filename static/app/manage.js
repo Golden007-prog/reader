@@ -44,6 +44,20 @@ export async function branch(p) {
   }
 }
 
+/** Merge the branch `p` into its main version (src/merge.js): it goes to the trash, and the main version opens. */
+export async function merge(p) {
+  try {
+    await saveIfOpen([p]);
+    const out = await api('POST', '/api/merge', { path: p });
+    await loadTree();
+    go(dirOf(out.path), groupOf(state.files, out.path)?.name ?? null, { focus: false });
+    await open(out.path);
+    toast(`merged ${splitPath(p).name} into ${splitPath(out.path).name}; the branch is in the trash`);
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
 /**
  * Edit a row's name where it is. A file's row takes its name; a group's row
  * takes the name its versions share, and renames them all; a version's row,

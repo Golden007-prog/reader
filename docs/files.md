@@ -207,10 +207,21 @@ a version of `a` when `a.md` is in the same folder, or another `a.*` file is:
 the version changed last.
 
 The branch icon at the end of a row copies the file as another version,
-`slides.draft.md`, opens it, and asks what to call it. The star beside a
+`slides.draft.md`, opens it, and asks what to call it. The copy says what
+it's a branch of in its front matter, `branch-of: slides.md@<hash>`, and its
+byline says "Branch of slides.md". The star beside a
 version makes it the main one: `slides.arc1.md` becomes `slides.md`, and the
 old `slides.md` becomes a version named after the day it was last changed,
 `slides.oct13.md`.
+
+**Merge**, beside the star on a branch, writes the branch as the main
+version, without what was only for it (its
+[`::: unmerged`](layout.md#only-in-this-branch) blocks, and its own keys,
+`branch-of`, `mode` and `live-until`), and moves the branch to the trash, so
+a branch merges once. If the main version has changed since you branched,
+the two are merged line by line, as git merges: changes to different lines
+are both kept. If you both changed the same lines, or added lines at the
+same place, it's refused, naming them, and the branch stays.
 
 ## Renaming and deleting
 
