@@ -780,8 +780,10 @@
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'gm-reply-add';
-      // Its word drawn, not written, so the thread reads and copies as it did.
+      // Its mark drawn, ↩, and its name said, not written, so the thread reads
+      // and copies as it did.
       b.setAttribute('aria-label', 'Reply');
+      b.title = 'Reply';
       // After the thread, not in it, so it's not taken for more to fold.
       cell.append(b);
     }

@@ -344,8 +344,24 @@
   cursor: pointer;
 }
 .gm-compose-write { background: var(--gm-ink); color: var(--gm-paper); border-color: var(--gm-ink); }
-.gm-reply-add::after { content: "Reply"; }
-.gm-reply-add { display: block; margin-top: var(--gm-space-3); background: none; color: var(--gm-ink-soft); }
+/* A thread's Reply: ↩, no border, at the thread's right end, its name
+ * "Reply" said and shown on hover (preview.js); the mark in a control's
+ * ink, 3:1, and 24 pixels square to press. */
+.gm-reply-add::after { content: "\21A9" / ""; }
+.gm-reply-add {
+  display: block;
+  width: 24px;
+  height: 24px;
+  margin: var(--gm-space-2) 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--gm-control-ink);
+  font: 700 16px/24px var(--gm-sans);
+  font-style: normal;
+}
+.gm-reply-add:hover { color: var(--gm-ink); }
 .gm-reply-add[hidden] { display: none; }
 .gm-composer button:focus-visible,
 .gm-compose-add:focus-visible,

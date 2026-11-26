@@ -311,6 +311,8 @@ test("a thread's Reply is written in place at the thread's end, the Reply out of
   const p = page();
   const cell = p.$('.gm-aside-cell[data-thread]');
   const reply = cell.querySelector('button.gm-reply-add');
+  assert.equal(reply.getAttribute('aria-label'), 'Reply');
+  assert.equal(reply.title, 'Reply', 'its name shown on hover too');
   p.click(reply);
   const form = p.$('div.gm-composer');
   assert.equal(form.parentElement, cell, 'in its thread');
@@ -378,6 +380,9 @@ test('everything the composer has to press takes 24 pixels square or more, drawn
   assert.match(from, /\.gm-compose-write,\n\.gm-reply-add \{[^}]*min-height: 24px;[^}]*min-width: 24px;/);
   assert.match(rule('.gm-compose-by button'), /min-height: 24px; min-width: 24px;/);
   assert.match(rule('.gm-compose-option'), /min-height: 24px;/);
+  // Reply, ↩ at the thread's right end, with no border (gh-320's point 18).
+  assert.match(from, /\.gm-reply-add::after \{ content: "\\21A9" \/ ""; \}/);
+  assert.match(from, /\n\.gm-reply-add \{\n {2}display: block;\n {2}width: 24px;\n {2}height: 24px;\n {2}margin: [^;]* auto;\n {2}padding: 0;\n {2}border: 0;/);
   // Every colour is one of the page's (its marks --gm-control-ink, 3:1 on
   // --gm-paper, test/contrast.test.js), a key's, as its chip is drawn in,
   // or one of the system's, forced.
