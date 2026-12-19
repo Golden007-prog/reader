@@ -11,7 +11,10 @@ import { asides } from './index.js';
 import { ASIDES } from './preprocess.js';
 import { page } from '../../src/page.js';
 import { render } from '../../src/render.js';
-import { declareReviewer, writeAside, escapeAsideLine } from './write.js';
+import { declareReviewer, writeAside as write, escapeAsideLine } from './write.js';
+
+/** The file it writes, which most of these look at; where it went is tested on its own. */
+const writeAside = (src, aside) => write(src, aside).src;
 
 const DOC = `-----
 title: A post
@@ -244,6 +247,24 @@ const HOSTILE = [
   '   ## indented heading',
   'reviewer z: Mallory',
 ];
+
+test('writeAside says where it wrote: its first line, and how many it took', () => {
+  let src = alias.src;
+  for (const aside of [
+    { line: LINE + 1, alias: '#', text: 'First.' },
+    { line: LINE + 1, alias: 'à', topics: ['c'], text: 'Second,\nover two lines.' },
+    { line: LINE + 1, alias: '#', reply: true, text: 'Thanks.\n\nIn two paragraphs.' },
+    { line: LINE + 1, alias: 'à', reply: true, text: 'And thanks.' },
+  ]) {
+    const out = write(src, aside);
+    const was = src.split('\n');
+    const lines = out.src.split('\n');
+    assert.equal(lines.length - was.length, out.lines, JSON.stringify(aside));
+    assert.deepEqual([...lines.slice(0, out.line), ...lines.slice(out.line + out.lines)], was, 'only its lines were added, there');
+    assert.ok(lines[out.line].endsWith(aside.text.split('\n')[0]), lines[out.line]);
+    src = out.src;
+  }
+});
 
 test('writeAside escapes what would make more of an aside than its text', () => {
   const text = HOSTILE.join('\n');

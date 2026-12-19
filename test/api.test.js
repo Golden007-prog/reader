@@ -43,7 +43,7 @@ test('the API draws a page, exports it, and writes an aside that reads back', as
   assert.equal(blankComments('Said.\n<!-- unsaid -->\nSaid.\n'), 'Said.\n\nSaid.\n');
 
   const declared = declareReviewer('# A post\n\nThe lazy dog.\n', 'Maria');
-  const src = writeAside(declared.src, { line: declared.src.split('\n').indexOf('The lazy dog.'), alias: declared.alias, words: 'lazy', text: 'Which dog?' });
+  const { src } = writeAside(declared.src, { line: declared.src.split('\n').indexOf('The lazy dog.'), alias: declared.alias, words: 'lazy', text: 'Which dog?' });
   const [aside] = readAsides(src);
   assert.equal(aside.by.who.name, 'Maria');
   assert.equal(aside.select.text, 'lazy');

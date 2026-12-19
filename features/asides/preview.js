@@ -898,12 +898,10 @@
       if (typeof src !== 'string') throw new Error('There’s no file here to write it into');
       const { writeAside } = await load();
       const was = src.split(/\r?\n/);
-      const now = writeAside(src, r).split(/\r?\n/);
       // Where it went in: the one stretch of lines it added, under the line before.
-      let at = 0;
-      while (at < was.length && was[at] === now[at]) at++;
+      const { src: now, line: at, lines: n } = writeAside(src, r);
       if (at < 1) throw new Error('An aside goes under a line');
-      const added = now.slice(at, at + now.length - was.length);
+      const added = now.split(/\r?\n/).slice(at, at + n);
       Preview.edit([{ from: at - 1, to: at, before: [was[at - 1]], after: [was[at - 1], ...added] }], { undo: true, worked: false });
     };
   }

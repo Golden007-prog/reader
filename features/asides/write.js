@@ -170,7 +170,9 @@ function wordsOf(words, nth) {
 }
 
 /**
- * Writes an aside into `src`, under its `line`, and returns the file.
+ * Writes an aside into `src`, under its `line`, and returns the file, `src`,
+ * with where it went: `line`, its first line, and `lines`, how many it
+ * took, so a caller needn't compare the file before and after to find it.
  *
  * @param {string} src the file, as written
  * @param {object} aside
@@ -250,5 +252,5 @@ export function writeAside(src, { line, alias = '', topics = [], words, nth, sty
     return `${n ? mark : head} ${escapeAsideLine(l)}`;
   });
   lines.splice(at, 0, ...written);
-  return lines.join(eol);
+  return { src: lines.join(eol), line: at, lines: written.length };
 }

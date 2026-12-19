@@ -126,12 +126,8 @@ export function applyAsides(sent, changes) {
       const why = String(err.message).replace(/^Line \d+/, `Line ${line}`).replace(/^No line \d+/, `No line ${line}`);
       throw new ReviewError(`${named(c)}: ${why}`, c.id);
     }
-    const was = src.split(/\r?\n/);
-    const lines = now.split(/\r?\n/);
-    let k = 0;
-    while (k < was.length && was[k] === lines[k]) k++;
-    origin.splice(k, 0, ...Array(lines.length - was.length).fill(null));
-    src = now;
+    origin.splice(now.line, 0, ...Array(now.lines).fill(null));
+    src = now.src;
   }
   return { src, origin };
 }

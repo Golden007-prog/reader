@@ -6,7 +6,8 @@
  *
  *   import { declareReviewer, writeAside, readAsides } from 'reader/asides';
  *   let { src, alias } = declareReviewer(source, 'Maria');
- *   src = writeAside(src, { line: 41, alias, text: 'Which dog?' });
+ *   let line;
+ *   ({ src, line } = writeAside(src, { line: 41, alias, text: 'Which dog?' }));   // line: 42, where it went
  *   readAsides(src);   // [{ line: 42, text: 'Which dog?', by: { who: { name: 'Maria', ... }, ... }, ... }]
  *
  * `blankComments(src)` is the source as an export carries it (gh-317): its
