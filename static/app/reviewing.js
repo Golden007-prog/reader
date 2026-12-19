@@ -37,7 +37,9 @@ export async function importCopy(file) {
     await loadTree();
     reveal(out.path);
     await open(out.path);
-    toast(`took ${out.asides} aside${out.asides === 1 ? '' : 's'} from ${file.name} into ${out.path}`);
+    const n = (k, one) => `${k} ${one}${k === 1 ? '' : 's'}`;
+    const took = [out.asides && n(out.asides, 'aside'), out.answers && n(out.answers, 'answer')].filter(Boolean).join(' and ');
+    toast(`took ${took || 'nothing'} from ${file.name} into ${out.path}`);
   } catch (err) {
     toast(`import: ${err.message}`, true);
   }

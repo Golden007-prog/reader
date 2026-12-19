@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { render } from '../../src/render.js';
 import { slides } from '../../src/slides.js';
+import { cleared } from './index.js';
 
 test('@ lines become form fields that know their line and value', () => {
   const { body } = render('# Form\n\n@ My Name: Josh\n@ Date:\n@ Time: 10:30 -> *noon* <b>\n');
@@ -230,4 +231,15 @@ test('a number field on a slide reads as its number, or as a blank', () => {
   const { body } = slides('# One\n\n@ Age {e.g. 12}: number:[]\n@ Age: number:12[]\n\n---\n\n# Two\n').slides[0];
   assert.match(body, /<span class="field-value" data-value="" data-hint="e.g. 12"><\/span><span class="field-blank vh">blank, e.g. 12<\/span>/);
   assert.match(body, /<span class="field-value" data-value="12">12<\/span>/);
+});
+
+test('cleared: a field emptied, a choice let go, a number taken out, a blank unwritten; a date left to the date feature (gh-337)', () => {
+  assert.equal(cleared('@ Name: Josh'), '@ Name:');
+  assert.equal(cleared('@ Hours {e.g. 7.5}: 8'), '@ Hours {e.g. 7.5}:');
+  assert.equal(cleared('@ Age: number:12[]'), '@ Age: number:[]');
+  assert.equal(cleared('@ Session: ( ) Sat (x) Sun'), '@ Session: ( ) Sat ( ) Sun');
+  assert.equal(cleared('@ Milestone: (x) [@ Something else: 0.1]'), '@ Milestone: ( ) [@ Something else]');
+  assert.equal(cleared('@ When: date:2026-11-10[]'), '@ When: date:2026-11-10[]');
+  assert.equal(cleared('I am from a [@ place: Utah] and [@ a time].'), 'I am from a [@ place] and [@ a time].');
+  assert.equal(cleared('No field here.'), 'No field here.');
 });

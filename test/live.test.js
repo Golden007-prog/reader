@@ -112,7 +112,7 @@ test('an aside sent from the live page goes into the branch as it is now, once, 
   // The writer edits the branch after the page was drawn.
   fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('Goodbye.', 'Goodbye, then.'));
   const change = aside(src, 'Hello.', 'c1aaaaaaaaaaaaaa', 'Which hello?');
-  assert.deepEqual(reviews.receive({ copy: id, base: live.base, changes: [change] }, send.token, { now: NOW }), { path: 'story.maria.md', copy: id, asides: 1 });
+  assert.deepEqual(reviews.receive({ copy: id, base: live.base, changes: [change] }, send.token, { now: NOW }), { path: 'story.maria.md', copy: id, asides: 1, answers: 0 });
   let branch = fs.readFileSync(file, 'utf8');
   assert.match(branch, /^Hello\.\n~m \[ \] Which hello\?\n\nGoodbye, then\.$/m, 'under its line, the writer\'s edit kept');
   assert.equal(reviews.receive({ copy: id, base: live.base, changes: [change] }, send.token, { now: NOW }).asides, 0, 'sent again, written once');

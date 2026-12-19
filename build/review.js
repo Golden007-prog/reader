@@ -10,7 +10,11 @@
  * sink, which keeps each aside as a change to the copy as it was sent
  * (features/asides/review.js), in this browser's storage under the copy's
  * id, and draws the page again with them written in. A thread's box is
- * the writer's to tick, so here it can't be.
+ * the writer's to tick, so here it can't be. The page's form is the
+ * reviewer's to fill in (gh-337): a box ticked, a choice picked, a field
+ * or a blank filled in or a date picked goes up as the edit Work would
+ * make, and is kept as an answer, its line as answered (src/answers.js),
+ * one for each line, the last; on a live page, each is sent as it's made.
  *
  * Send back is pressed once. A copy issued by a reader that can be reached
  * (#69) POSTs the changes there; otherwise, or when that fails, it saves a
@@ -29,6 +33,7 @@
 
 import { render } from '../src/render.js';
 import { FEATURES } from '../features/index.js';
+import { KINDS, answerable, checkAnswer, applyAnswers } from '../src/answers.js';
 import { ready } from './ready.js';
 
 // This page as it came, before anything here changes it, to save again with the asides in it.
@@ -78,6 +83,19 @@ if (!state.who && reviewers.length === 1) state.who = reviewers[0].alias;
 const who = () => reviewers.find((r) => r.alias === state.who) ?? null;
 let page = { src: '', origin: [] };
 const lines = () => source.src.split(/\r?\n/).length;
+// The lines of the copy there's something to fill in on, found once it's known it's a copy.
+let open = null;
+const openLines = () => (open ??= answerable(source.src));
+const isAnswer = (c) => KINDS.includes(c?.kind);
+
+/**
+ * The copy with `changes` written in: its answers, each over its line, then
+ * its asides, as the asides feature writes them: `{ src, origin }`.
+ */
+function written(changes) {
+  const plainChanges = bare(changes);
+  return asides.apply(applyAnswers(source.src, plainChanges.filter(isAnswer)), plainChanges.filter((c) => !isAnswer(c)));
+}
 
 /** What a change's refusal says to the reviewer, without its id. */
 const plain = (err) => String(err?.message ?? err).replace(/^(?:Change [\w-]+|A change): /, '');
@@ -101,7 +119,7 @@ const bare = (changes) => changes.map((c) => {
 });
 
 function draw() {
-  page = asides.apply(source.src, bare(state.changes));
+  page = written(state.changes);
   const read = (rel) => {
     if (Object.hasOwn(copy.reads ?? {}, rel)) return copy.reads[rel];
     throw new Error(`${rel} wasn't sent with the copy`);
@@ -137,7 +155,7 @@ function sink(record) {
   const change = asides.check({ kind: 'aside', id: newId(), ...record, line, lineText: textOf(page.origin.indexOf(line)), text: record.text.trim() }, { alias: who()?.alias, lines: lines() });
   const changes = [...state.changes, live ? { ...change, sent: false } : change];
   try {
-    asides.apply(source.src, bare(changes));
+    written(changes);
   } catch (err) {
     throw new Error(plain(err), { cause: err });
   }
@@ -149,12 +167,59 @@ function sink(record) {
   if (live) flush();
 }
 
+/**
+ * The page's own edits, made as Work makes them (a box ticked, a field
+ * filled in), as answers to the copy: each line edited, the copy's line it
+ * is, as answered; checked as the writer's reader will, and kept, or else
+ * put back, saying why. A line answered again replaces its answer.
+ */
+function answer(edits) {
+  const me = who();
+  const no = (why) => {
+    say(why);
+    setTimeout(draw);
+  };
+  if (!me) return no('Who’s reviewing? Pick your name first, then fill it in.');
+  if (state.sentAt || back) return no('This copy has been sent back: nothing more can be sent from it.');
+  if (live?.closed) return no('This page is closed: it takes nothing more.');
+  const sent = source.src.split(/\r?\n/);
+  let changes = state.changes.slice();
+  for (const e of edits) {
+    if (e.before.length !== e.after.length || e.to - e.from !== e.before.length) return no('Only what’s filled in can be changed here.');
+    for (const [k, text] of e.after.entries()) {
+      const at = e.from + k;
+      const line = page.origin[at];
+      if (line == null) return no('Only what’s filled in can be changed here.');
+      // A field's, a blank's or a date's, which say what their line reads; else a box's or a choice's.
+      const kind = document.querySelector(`[data-line="${at}"][data-text]`) ? 'field' : 'box';
+      let change;
+      try {
+        change = checkAnswer({ kind, id: live ? newId() : `line-${line}`, line, lineText: sent[line], alias: me.alias, text }, { sent: source.src, alias: me.alias, lines: openLines() });
+      } catch (err) {
+        return no(`That can’t be sent back: ${plain(err)}.`);
+      }
+      // On a copy, one answer for each line, the last; a line as it was sent has none.
+      if (!live) changes = changes.filter((c) => !(isAnswer(c) && c.line === line));
+      if (live || text !== sent[line]) changes.push(live ? { ...change, sent: false } : change);
+    }
+  }
+  state.changes = changes;
+  keep();
+  setTimeout(draw);
+  if (live) flush();
+}
+window.addEventListener('preview:up', (e) => {
+  const m = e.detail;
+  if (m?.type === 'edit' && m.worked !== false && Array.isArray(m.edits)) answer(m.edits);
+});
+
 // What's kept, written in again, less any that no longer can be.
 function settle() {
   const good = [];
   for (const c of state.changes) {
     try {
-      asides.apply(source.src, bare([...good, c]));
+      if (isAnswer(c)) checkAnswer(c, { sent: source.src, alias: c.alias, lines: openLines() });
+      written([...good, c]);
       good.push(c);
     } catch {
       /* left out */
@@ -199,6 +264,14 @@ for (const r of reviewers) {
 bar.append(said, pick, send);
 let note = '';
 const plural = (n) => `${n} aside${n === 1 ? '' : 's'}`;
+/** How much `changes` are, said: `2 asides and 1 answer`. */
+function told(changes) {
+  const answers = changes.filter(isAnswer).length;
+  const notes = changes.length - answers;
+  return [notes && plural(notes), answers && `${answers} answer${answers === 1 ? '' : 's'}`].filter(Boolean).join(' and ') || plural(0);
+}
+// What the reviewer can do here, before they've done any.
+const hint = () => (openLines().size ? 'Fill it in, or write an aside beside any line' : 'Write an aside beside any line');
 
 function say(text) {
   note = text;
@@ -227,18 +300,20 @@ function tell() {
     return;
   }
   if (live) {
-    const waiting = state.changes.filter((c) => !c.sent).length + (earlier?.changes.length ?? 0);
-    send.hidden = !waiting;
+    const unsent = [...state.changes.filter((c) => !c.sent), ...(earlier?.changes ?? [])];
+    send.hidden = !unsent.length;
     send.disabled = sending;
     send.textContent = 'Send again';
-    const done = mine() + state.changes.filter((c) => c.sent).length;
-    said.textContent = note || (waiting
-      ? `Reviewing as ${me.name}. ${plural(waiting)} not sent yet, kept here.`
-      : `Reviewing as ${me.name}. ${done ? `${plural(done)} sent` : 'Write an aside beside any line'}.`);
+    const answered = state.changes.filter((c) => c.sent && isAnswer(c)).length;
+    const done = mine() + state.changes.filter((c) => c.sent && !isAnswer(c)).length;
+    const sentSaid = [done && plural(done), answered && `${answered} answer${answered === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
+    said.textContent = note || (unsent.length
+      ? `Reviewing as ${me.name}. ${told(unsent)} not sent yet, kept here.`
+      : `Reviewing as ${me.name}. ${sentSaid ? `${sentSaid} sent` : hint()}.`);
     return;
   }
-  const count = n ? plural(n) : 'Write an aside beside any line';
-  said.textContent = note || (state.sentAt ? `Reviewed as ${me.name}. ${plural(n)}, sent back on ${when}.` : `Reviewing as ${me.name}. ${count}.`);
+  const count = n ? told(state.changes) : hint();
+  said.textContent = note || (state.sentAt ? `Reviewed as ${me.name}. ${told(state.changes)}, sent back on ${when}.` : `Reviewing as ${me.name}. ${count}.`);
 }
 
 // How long a POST may take before the page gives up on it and saves the file.
@@ -309,22 +384,22 @@ async function flush() {
   }
   sending = false;
   keep();
-  say(why ? `${why}: what’s not sent yet is kept here, and goes with your next aside, or by Send again.` : '');
+  say(why ? `${why}: what’s not sent yet is kept here, and goes with what you do next, or by Send again.` : '');
 }
 
 send.addEventListener('click', async () => {
   if (live) return flush();
   if (state.sentAt) return;
-  if (!state.changes.length) return say('Nothing to send yet: write an aside beside a line first.');
+  if (!state.changes.length) return say('Nothing to send yet: fill something in, or write an aside beside a line, first.');
   const changes = state.changes;
   let why = '';
   if (copy.send) {
     send.disabled = true;
-    say(`Sending ${plural(changes.length)} back…`);
+    say(`Sending ${told(changes)} back…`);
     why = await post(changes);
     if (!why) {
       sent();
-      say(`Sent ${plural(changes.length)} back to the writer’s reader.`);
+      say(`Sent ${told(changes)} back to the writer’s reader.`);
       setTimeout(() => say(''), 8000);
       return;
     }
@@ -338,8 +413,8 @@ send.addEventListener('click', async () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   sent();
   say(why
-    ? `${why}, so this copy, with your ${plural(changes.length)}, is saved as ${name} instead: send that file to the writer.`
-    : `Saved this copy, with your ${plural(changes.length)}, as ${name}: send that file to the writer.`);
+    ? `${why}, so this copy, with your ${told(changes)}, is saved as ${name} instead: send that file to the writer.`
+    : `Saved this copy, with your ${told(changes)}, as ${name}: send that file to the writer.`);
   setTimeout(() => say(''), why ? 20000 : 12000);
 });
 
@@ -351,7 +426,7 @@ const slug = (name) => String(name).normalize('NFKD').replace(/[\u0300-\u036f]/g
 /** This page again, carrying the copy with the reviewer's asides written in, and who sent it back, and when. */
 function sentBack() {
   const me = who();
-  const carried = { ...source, src: asides.apply(source.src, state.changes).src, back: { reviewer: me.name, alias: me.alias, at: new Date().toISOString() } };
+  const carried = { ...source, src: written(state.changes).src, back: { reviewer: me.name, alias: me.alias, at: new Date().toISOString() } };
   return PRISTINE.replace(/(<script type="application\/json" id="reader-source">)[\s\S]*?(<\/script>)/, (m, open, close) => `${open}${json(carried)}${close}`);
 }
 

@@ -163,6 +163,26 @@ function choiceHtml(c, line, text, env) {
   return `<span class="field-choice field-choice-blank"><label class="field-choice-box">${box(` aria-label="${escapeAttr(name.trim())}"`)}</label>${shown}</span>`;
 }
 
+/**
+ * `line` with its field emptied and the blanks in it unwritten, as starting
+ * over empties them (preview.js): a value typed taken out, a choice let
+ * go, a number's taken out, the kind it is kept. A date is the date
+ * feature's to clear. What a review copy compares a line by, to take only
+ * answers from a reviewer (src/answers.js, gh-337).
+ */
+export function cleared(line) {
+  const out = inlineBlanks(line).reduceRight((s, b) => `${s.slice(0, b.start)}[@ ${b.label}]${s.slice(b.end)}`, line);
+  const m = FIELD.exec(out);
+  if (!m) return out;
+  const head = HEAD.exec(out)[0];
+  const choices = choicesIn(out, head.length, inlineBlanks(out));
+  if (choices) return pickedAt(out, choices);
+  const kind = kindOf(m[4]);
+  if (kind.kind === 'date') return out;
+  if (kind.kind === 'number') return `${head} number:[]`;
+  return head;
+}
+
 export function fields(md) {
   beforeExtract(md, 'field_lines', (state) => {
     const found = [];
@@ -261,6 +281,7 @@ export function fields(md) {
 export default {
   name: 'fields',
   plugin: fields,
+  clears: cleared,
   css: fs.readFileSync(new URL('./fields.css', import.meta.url), 'utf8'),
   // Drawn into the preview frame, to make it clickable.
   preview: fileURLToPath(new URL('./preview.js', import.meta.url)),
