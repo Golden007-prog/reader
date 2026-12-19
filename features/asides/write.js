@@ -130,7 +130,11 @@ function readable(lines) {
  */
 export function readAsides(src) {
   const { lines } = linesOf(src);
-  return preprocess(readable(lines).out.join('\n'), keyOf(lines)).asides;
+  const read = preprocess(readable(lines).out.join('\n'), keyOf(lines));
+  // preprocess counts `anchor` in the source with every aside taken out, as
+  // the page draws it; here it's counted in the file, past the asides above.
+  for (const a of read.asides) if (a.anchor > 0) a.anchor = read.lines[a.anchor - 1] + 1;
+  return read.asides;
 }
 
 /** The last line of a thread: its aside's, or its last reply's. */

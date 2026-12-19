@@ -11,7 +11,7 @@ import { asides } from './index.js';
 import { ASIDES } from './preprocess.js';
 import { page } from '../../src/page.js';
 import { render } from '../../src/render.js';
-import { declareReviewer, writeAside as write, escapeAsideLine } from './write.js';
+import { declareReviewer, writeAside as write, readAsides, escapeAsideLine } from './write.js';
 
 /** The file it writes, which most of these look at; where it went is tested on its own. */
 const writeAside = (src, aside) => write(src, aside).src;
@@ -309,4 +309,11 @@ test("writeAside writes a box for a thread to resolve, after the words it's abou
   assert.equal(a.box.checked, false);
   assert.equal(a.text, 'Which dog?');
   assert.throws(() => writeAside(out, { line: LINE, alias: '#', reply: true, box: true, text: 'This one.' }), /no box/);
+});
+
+test("readAsides' anchor is one past the line it's about, counted in the file, under another's thread too", () => {
+  const src = ['---', 'reviewer t: Theo', 'reviewer j: Jack', '---', '', 'First sentence.', '~t Hmm.', '~~j Yes.', 'Second sentence.', '~j Why?', '~t And?', ''].join('\n');
+  const lines = src.split('\n');
+  const about = readAsides(src).map((a) => lines[a.anchor - 1]);
+  assert.deepEqual(about, ['First sentence.', 'Second sentence.', 'Second sentence.']);
 });
