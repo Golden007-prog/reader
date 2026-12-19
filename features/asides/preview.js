@@ -406,6 +406,26 @@
       if (bottom > parseFloat(b.style.top)) b.style.top = `${bottom + 2}px`;
     }
   }
+  /**
+   * Brings `node`, in `el`'s margin's flow, down level with `el`'s line, or
+   * the row of it the button was put beside, when the margin is beside the
+   * text: a row's margin starts at its first line, and a paragraph with
+   * nothing beside it yet is one row, so the flow alone would put it level
+   * with the paragraph's first line. Never up, past the asides before it.
+   */
+  function level(node, el) {
+    node.style.marginTop = '';
+    const margin = marginOf(el);
+    const speaker = el.closest('.gm-speaker');
+    if (!margin || !speaker) return;
+    const m = margin.getBoundingClientRect();
+    if (m.left < speaker.getBoundingClientRect().right - 1) return;
+    const shown = add && !add.hidden && add.parentElement === margin && target?.el === el;
+    const line = shown ? add.getBoundingClientRect() : el.getClientRects()[0] ?? el.getBoundingClientRect();
+    const scale = m.width / (margin.offsetWidth || m.width) || 1;
+    const by = (line.top - node.getBoundingClientRect().top) / scale;
+    if (by > 1) node.style.marginTop = `${by + (parseFloat(getComputedStyle(node).marginTop) || 0)}px`;
+  }
   /** Draws `node` in `who`'s colour, as their chip is, or in none. */
   function chipOf(node, who) {
     node.classList.toggle('gm-compose-as', Boolean(who));
@@ -421,7 +441,9 @@
   const steady = () => document.activeElement === add || Boolean(form?.isConnected);
 
   document.addEventListener('pointermove', (e) => {
-    if (steady() || !can() || e.target.closest?.('.gm-compose-add')) return;
+    // The pointer moved is the hand that's writing: the button goes with it,
+    // even from the keyboard, but not while the composer's open.
+    if (form?.isConnected || !can() || e.target.closest?.('.gm-compose-add')) return;
     // Words selected: the button stays with them, past the line's neighbours on the
     // way to it, till the selection goes.
     if (target?.words && selected()) return;
@@ -731,6 +753,7 @@
       // In the margin's flow, where it'll be written: after the asides
       // about its line and those before, before those about later lines.
       slot.margin.insertBefore(form, slot.before);
+      level(form, about.el);
     }
     // The button beside the line is put away while one's written: for an
     // aside, it's filled in, as the chip at its head; for a reply, it'd
@@ -834,8 +857,14 @@
       add?.remove();
       return;
     }
-    // Somewhere for the keyboard to find it from the start: the first line.
-    if (!add?.isConnected) aim([...document.querySelectorAll(SPEAKER_LINE)].find(aboutable), { on: false });
+    // Somewhere for the keyboard to find it: beside the line it was beside
+    // before the page was drawn again, as after an aside's written, or
+    // from the start, the first line.
+    if (!add?.isConnected) {
+      const lines = [...document.querySelectorAll(SPEAKER_LINE)].filter(aboutable);
+      const was = target && lines.filter((n) => lineNo(n) === target.line).at(-1);
+      aim(was || lines[0], { on: false });
+    }
   }
 
   // What's being written is kept over a render, and opened again where

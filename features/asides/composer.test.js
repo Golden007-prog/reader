@@ -256,6 +256,39 @@ test("the hollow chip sits where its aside will be written, past the asides alre
   assert.equal(parseFloat(add.style.top), 40);
 });
 
+test("the composer opens level with the button that opened it, not at the top of its line's row", () => {
+  // A paragraph with nothing beside it is one row, whose margin starts at its first line.
+  const p = page();
+  const rect = (top) => () => ({ top, bottom: top + 20, left: 0, right: 100, width: 100, height: 20, x: 0, y: top });
+  const line = p.line(at('It says which'));
+  line.getClientRects = () => [rect(140)()];
+  line.dispatchEvent(new p.window.PointerEvent('pointermove', { bubbles: true, clientY: 150 }));
+  const add = p.$('.gm-compose-add');
+  add.getBoundingClientRect = rect(140);
+  p.click(add);
+  const form = p.$('div.gm-composer');
+  assert.equal(form.style.marginTop, '140px');
+  // Opened again over a render, with no button beside it: level with its line.
+  p.document.querySelector('.gm-compose-add').getBoundingClientRect = rect(0);
+  p.show();
+  assert.equal(p.$('div.gm-composer').style.marginTop, '');
+  p.key('Escape');
+});
+
+test('once an aside is written and the page drawn again, the keyboard is back on the button beside its line, and the pointer still moves it', async () => {
+  const p = page();
+  p.beside(at('It says which'));
+  await p.write('Which?');
+  // The app draws the page again with the aside in it, the keyboard where it was.
+  p.show();
+  const add = p.$('.gm-compose-add');
+  assert.ok(p.document.activeElement === add, `the keyboard on the button, not ${p.document.activeElement?.className}`);
+  assert.ok(add.closest('.gm-pair') === p.line(at('It says which')).closest('.gm-pair'), 'beside the line written about, not the first');
+  p.line(at('Two.')).dispatchEvent(new p.window.PointerEvent('pointermove', { bubbles: true, clientY: 0 }));
+  p.click(p.$('.gm-compose-add'));
+  assert.ok(p.$('div.gm-composer')?.parentElement === p.line(at('Two.')).closest('.gm-pair').children[1], 'opened beside Two.');
+});
+
 test('`#` lists the page\'s topics by name under the text; the arrows choose, Enter takes one as a chip, and no `#` is left', async () => {
   const doc = DOC.replace('topic c: Coherence\n', 'topic c: Coherence\ntopic v: Voice\n');
   const p = page(doc);
