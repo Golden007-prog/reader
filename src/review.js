@@ -36,6 +36,7 @@ import { exportHtml } from './export.js';
 import { isDeck } from './slides.js';
 import { DOC_EXTS, PathError } from './content.js';
 import { modeOf, liveOf, openUntilOf, branchOf } from './branches.js';
+import { KINDS, answerable, answersIn, applyAnswers, checkAnswer, insertAnswers, clearedLines } from './answers.js';
 
 // How many changes one review may carry, and a copy have, in all its rounds.
 export const MAX_CHANGES = 500;
@@ -160,6 +161,59 @@ export function reviewerFor(file, reviewers, before = null) {
 }
 
 /**
+ * A copy that came back as a file, `returned`, read against `exported`, as
+ * it was sent: the lines answered, and the rest, `{ answers, rest }`, as
+ * `take` takes them.
+ */
+const reviewIn = (exported, returned) => answersIn(exported, returned, { lines: answerable(exported) });
+
+/**
+ * What a reviewer did to `exported`, the copy as it was sent, taken into
+ * `current`, the branch as it is now (gh-337): `answers`, the lines they
+ * answered, `[{ line, text }]`, each written over its line, found by its
+ * text with its answers cleared, so the last to answer a line has it; and
+ * the asides they added to make `rest`, each under its line, found so too.
+ * Anything else in `rest` is refused, saying what. `{ src, asides, answers }`.
+ */
+function take(current, exported, { answers, rest }, { alias, name }) {
+  const { added, insert } = asides();
+  const blocks = rest === String(exported).split(/\r?\n/).join('\n') ? [] : added(exported, rest, { alias, name });
+  const seen = blankComments(current);
+  const answered = answers.length ? insertAnswers(current, exported, answers, seen) : current;
+  // The copy as answered, and the branch as it now is, compared with their
+  // answers cleared, so an aside's line is found whoever answered it.
+  const src = blocks.length ? insert(answered, clearedLines(applyAnswers(exported, answers)), blocks, clearedLines(blankComments(answered))) : answered;
+  const count = blocks.reduce((n, b) => n + b.lines.filter((l) => /^\s*~(?!~)/.test(l)).length, 0);
+  return { src, asides: count, answers: answers.length };
+}
+
+/** `changes` split by kind: the asides, for the asides feature to check, and the answers. */
+const byKind = (changes) => ({
+  notes: changes.filter((c) => !KINDS.includes(c?.kind)),
+  answers: changes.filter((c) => KINDS.includes(c?.kind)),
+});
+
+/**
+ * A review's `changes` to `sent`, the copy as it was, checked: its
+ * answers, `[{ line, text }]`, and its asides written into it, as the
+ * asides feature checks and writes them, `rest`; and their ids. `alias` is
+ * who it's from.
+ */
+function written(sent, changes, alias) {
+  const { check, apply } = asides();
+  const { notes, answers } = byKind(changes);
+  const lines = String(sent).split(/\r?\n/).length;
+  const open = answers.length ? answerable(sent) : new Set();
+  const answered = answers.map((c) => checkAnswer(c, { sent, alias, lines: open }));
+  const checked = notes.map((c) => check(c, { alias, lines }));
+  return {
+    answers: answered.map(({ line, text }) => ({ line, text })),
+    rest: checked.length ? apply(sent, checked).src : String(sent),
+    ids: [...answered, ...checked].map((c) => c.id),
+  };
+}
+
+/**
  * The review copies of the content directory `content` (content.js),
  * their records kept in `content.reviewsRoot`.
  */
@@ -200,12 +254,13 @@ export function createReviews(content) {
   const mergedOn = (file) => records().find((r) => r.file === file && r.merged)?.merged ?? null;
 
   /**
-   * Takes `returned`, the source a copy came back with, into its branch:
-   * only the asides `alias` added to what it was sent with. Writes the
-   * branch, and keeps that it came. `{ path, copy, asides }`.
+   * Takes `review`, what a copy came back with (`take`), into its branch:
+   * only the asides `alias` added to what it was sent with, and what they
+   * filled in (`take`). Writes the branch, and keeps that it came.
+   * `{ path, copy, asides, answers }`.
    */
-  function land(record, returned, { alias, arrived }) {
-    const { added, insert, Refused } = asides();
+  function land(record, review, { alias, arrived }) {
+    const { Refused } = asides();
     if (record.merged) throw new Refused(`${record.file} was merged on ${record.merged.slice(0, 10)}: this review came after, so there's nowhere to put it`);
     if (record.returned) throw new Refused(`This copy was taken back on ${record.returned.slice(0, 10)}: a copy comes back once`);
     const who = record.reviewers.find((r) => r.alias === alias);
@@ -216,14 +271,12 @@ export function createReviews(content) {
     } catch {
       throw new Refused(`This review is of ${record.file}, which isn't there any more`);
     }
-    const blocks = added(record.exported, returned, { alias, name: who.name });
-    if (!blocks.length) throw new Refused(`${who.name} added no asides to it`);
-    const src = insert(current.text, record.exported, blocks, blankComments(current.text));
-    const written = content.write(record.file, src, { baseMtime: current.mtime });
-    const count = blocks.reduce((n, b) => n + b.lines.filter((l) => /^\s*~(?!~)/.test(l)).length, 0);
+    const took = take(current.text, record.exported, review, { alias, name: who.name });
+    if (!took.asides && !took.answers) throw new Refused(`${who.name} added no asides to it, and filled nothing in`);
+    const saved = content.write(record.file, took.src, { baseMtime: current.mtime });
     const at = arrived ?? new Date().toISOString();
-    writeRecord({ ...record, returned: at, reviewer: who.name, reviewed: record.file, reviewedMtime: written.mtime, arrived: at });
-    return { path: record.file, copy: record.id, asides: count };
+    writeRecord({ ...record, returned: at, reviewer: who.name, reviewed: record.file, reviewedMtime: saved.mtime, arrived: at });
+    return { path: record.file, copy: record.id, asides: took.asides, answers: took.answers };
   }
 
   /** The open live record of `file`, a branch, or null. */
@@ -248,14 +301,14 @@ export function createReviews(content) {
   }
 
   /**
-   * Takes the asides a live page sent, `{ base, changes }`, into its branch:
+   * Takes the asides and answers a live page sent, `{ base, changes }`, into its branch:
    * written into the text the page was drawn from, `base`, kept by its
    * hash, and from there into the branch as it is now. A change already
    * taken, by its id, is left out, so a page that sends again after an
    * answer it didn't get writes nothing twice.
    */
   function landLive(record, review, now = Date.now()) {
-    const { check, apply, added, insert, Refused } = asides();
+    const { Refused } = asides();
     if (record.merged) throw new Refused(`${record.file} was merged on ${record.merged.slice(0, 10)}: this aside came after, so there's nowhere to put it`);
     const live = served(record.id, now);
     if (!live) throw forbidden('This page isn\'t live any more: it takes no more asides');
@@ -268,19 +321,17 @@ export function createReviews(content) {
     if (review.changes.length > MAX_CHANGES) throw new Refused(`A page sends ${MAX_CHANGES} asides at most at once, not ${review.changes.length}`);
     const taken = new Set(record.taken ?? []);
     const fresh = review.changes.filter((c) => !taken.has(c?.id));
-    if (!fresh.length) return { path: record.file, copy: record.id, asides: 0 };
+    if (!fresh.length) return { path: record.file, copy: record.id, asides: 0, answers: 0 };
     const alias = fresh[0]?.alias;
     const who = record.reviewers.find((r) => r.alias === alias);
     if (!who) throw new Refused(`This page is reviewed as someone it wasn't sent to: ${JSON.stringify(alias)}`);
-    const lines = base.split(/\r?\n/).length;
-    const checked = fresh.map((c) => check(c, { alias, lines }));
-    const { src } = apply(base, checked);
-    const blocks = added(base, src, { alias, name: who.name });
+    const { ids, ...made } = written(base, fresh, alias);
     const current = content.read(record.file);
-    const written = content.write(record.file, insert(current.text, base, blocks, blankComments(current.text)), { baseMtime: current.mtime });
+    const took = take(current.text, base, made, { alias, name: who.name });
+    const saved = content.write(record.file, took.src, { baseMtime: current.mtime });
     const at = new Date(now).toISOString();
-    writeRecord({ ...record, taken: [...taken, ...checked.map((c) => c.id)], reviewer: who.name, reviewed: record.file, reviewedMtime: written.mtime, arrived: at });
-    return { path: record.file, copy: record.id, asides: checked.length };
+    writeRecord({ ...record, taken: [...taken, ...ids], reviewer: who.name, reviewed: record.file, reviewedMtime: saved.mtime, arrived: at });
+    return { path: record.file, copy: record.id, asides: took.asides, answers: took.answers };
   }
 
   const reviews = {
@@ -415,15 +466,12 @@ export function createReviews(content) {
       }
       if (record.kind === 'live') return landLive(record, review, now);
       if (!record.open && !record.merged) throw forbidden('The writer has closed this copy: it takes no more reviews');
-      const { check, apply, Refused } = asides();
+      const { Refused } = asides();
       if (!Array.isArray(review.changes) || !review.changes.length) throw new Refused('A review sent back carries its asides');
       if (review.changes.length > MAX_CHANGES) throw new Refused(`A review carries ${MAX_CHANGES} changes at most, not ${review.changes.length}`);
       const alias = review.changes[0]?.alias;
-      const lines = record.exported.split(/\r?\n/).length;
-      const checked = review.changes.map((c) => check(c, { alias, lines }));
-      const { src } = apply(record.exported, checked);
-      const { path: to, copy, asides: count } = land(record, src, { alias });
-      return { path: to, copy, asides: count };
+      const { answers, rest } = written(record.exported, review.changes, alias);
+      return land(record, { answers, rest }, { alias });
     },
 
     /**
@@ -445,7 +493,7 @@ export function createReviews(content) {
       const record = readRecord(source.version);
       if (!record || record.kind !== 'branch') throw new Refused('That copy wasn\'t sent from this reader');
       if (!record.open && !record.merged) throw new Refused('The writer has closed this copy: it takes no more reviews');
-      return land(record, source.src, { alias: source.back.alias, arrived: undefined });
+      return land(record, reviewIn(record.exported, source.src), { alias: source.back.alias, arrived: undefined });
     },
   };
   return reviews;

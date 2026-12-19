@@ -50,6 +50,13 @@ function spoken(iso, label) {
   return label || readable(iso) || 'pick a date';
 }
 
+/**
+ * `line` with each date on it unpicked, its words kept: what a review copy
+ * compares a line by, to take only answers from a reviewer (src/answers.js,
+ * gh-337). One that names no real day isn't a date, and stays.
+ */
+export const cleared = (line) => line.replace(DATE, (m, iso, label) => (iso && !parseDate(iso) ? m : `date:[${label}]`));
+
 export function dates(md) {
   keepWritten(md);
 
@@ -121,6 +128,7 @@ export function dates(md) {
 export default {
   name: 'date',
   plugin: dates,
+  clears: cleared,
   css: fs.readFileSync(new URL('./date.css', import.meta.url), 'utf8'),
   // Drawn into the preview frame, for the calendar.
   preview: fileURLToPath(new URL('./preview.js', import.meta.url)),

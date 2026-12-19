@@ -2,7 +2,7 @@
  * The features the renderer is built from, in the order their markdown-it
  * plugins are applied. Each is a directory here holding what it needs:
  *
- *   { name, requires?, plugin?, html?, css?, raw?, late?, keys?, moved?, closes?, preview?, lazy?, modules?, review? }
+ *   { name, requires?, plugin?, html?, css?, raw?, late?, keys?, moved?, closes?, clears?, preview?, lazy?, modules?, review? }
  *
  * - `requires`: the names of the features this one is built on, whose
  *   tokens, classes or events it reads, as steps reads tasks' boxes and
@@ -33,6 +33,13 @@
  *   when the page closes, becoming a record that can't be worked: the
  *   page is drawn `closed` past the earliest (src/page.js), and the server
  *   refuses what the page's inputs write long after it.
+ * - `clears`: `(line) => line`, for a feature that draws something to
+ *   answer on a line (a box, a blank, a date): the line with its answers
+ *   cleared, as starting over clears them in the preview. A review copy
+ *   (src/answers.js, gh-337) takes a reviewer's line only when, with every
+ *   feature's answers cleared, it reads as the copy's did: answers alone
+ *   changed. It needn't know the line is its own: one that isn't comes back
+ *   as it was.
  * - `preview`: the path of a script the server loads into the preview frame,
  *   where it can use static/preview-api.js, or a list of them, loaded in
  *   order.

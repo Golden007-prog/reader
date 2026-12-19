@@ -47,9 +47,21 @@ test('its reviewer can\'t type into it, or tick a box, but adds an aside', async
   window.document.execCommand = () => false;
   applyEdit({ edits: [{ from: 5, to: 6, before: ['- [ ] A box.'], after: ['- [x] A box.'] }], undo: true });
   assert.equal(el.editor.value, BRANCH, 'no box ticked');
-  assert.match(window.document.body.textContent, /This branch is for commenting: you can add asides/);
+  assert.match(window.document.body.textContent, /This branch is for commenting: you can fill in its form and add asides/);
   applyEdit({ edits: [{ from: 5, to: 6, before: ['- [ ] A box.'], after: ['- [ ] A box.', '~m [ ] Which box?'] }], undo: true, worked: false });
   assert.equal(el.editor.value, BRANCH.replace('A box.\n', 'A box.\n~m [ ] Which box?\n'), 'the aside is written');
+});
+
+test('its reviewer fills in its form, as the page says an edit only does that, and still can\'t change its text (gh-337)', () => {
+  state.writer = 'Maria';
+  lockEditor();
+  const was = el.editor.value;
+  applyEdit({ edits: [{ from: 5, to: 6, before: ['- [ ] A box.'], after: ['- [x] A box.'] }], answers: true });
+  assert.equal(el.editor.value, was.replace('- [ ] A box.', '- [x] A box.'), 'ticked');
+  applyEdit({ edits: [{ from: 5, to: 6, before: ['- [x] A box.'], after: ['- [x] A boxed.'] }] });
+  assert.match(el.editor.value, /^- \[x\] A box\.$/m, 'its text as it was');
+  applyEdit({ edits: [{ from: 5, to: 6, before: ['- [x] A box.'], after: ['- [ ] A box.'] }], answers: true });
+  assert.equal(el.editor.value, was, 'unticked again');
 });
 
 test('its writer edits it as any file', () => {

@@ -346,7 +346,7 @@ test('the server exports a branch for commenting as a review copy, imports it ba
     assert.equal(no.status, 422);
     const back = await post('/api/import', { html: saved });
     assert.equal(back.status, 200, await back.clone().text());
-    assert.deepEqual(await back.json(), { path: 'story.draft.md', copy: JSON.parse(/"version":"([^"]+)"/.exec(saved) ? `"${/"version":"([^"]+)"/.exec(saved)[1]}"` : '""'), asides: 1 });
+    assert.deepEqual(await back.json(), { path: 'story.draft.md', copy: JSON.parse(/"version":"([^"]+)"/.exec(saved) ? `"${/"version":"([^"]+)"/.exec(saved)[1]}"` : '""'), asides: 1, answers: 0 });
     const merged = await post('/api/merge', { path: 'story.draft.md' });
     assert.equal(merged.status, 200, await merged.clone().text());
     assert.match(fs.readFileSync(path.join(dir, 'story.md'), 'utf8'), /^~m \[ \] Which lane\?$/m);

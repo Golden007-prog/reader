@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { render } from '../../src/render.js';
 import { slides } from '../../src/slides.js';
-import { parseDate, readable } from './index.js';
+import { parseDate, readable, cleared } from './index.js';
 
 test('date: reads a day, and only a real one', () => {
   assert.deepEqual(parseDate('2026-11-10'), { year: 2026, month: 11, day: 10 });
@@ -74,3 +74,8 @@ test('date: in the front matter is left as written', () => {
 test('the stylesheet comes with the feature', () => {
   assert.match(render('date:2026-11-10[]\n').css, /\.date-cal \{/);
 });
+
+test('cleared: each date on a line unpicked, its words kept; one that names no day stays (gh-337)', () => {
+  assert.equal(cleared('Due date:2026-11-10[] and date:2026-12-01[the first].'), 'Due date:[] and date:[the first].');
+  assert.equal(cleared('Not date:2026-13-45[] a day.'), 'Not date:2026-13-45[] a day.');
+})

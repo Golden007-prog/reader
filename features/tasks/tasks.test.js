@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import MarkdownIt from 'markdown-it';
 import { render } from '../../src/render.js';
 import { slides } from '../../src/slides.js';
-import tasks from './index.js';
+import tasks, { cleared } from './index.js';
 
 test('task items become checkboxes that know their line', () => {
   const { body } = render('# todo\n\n- [ ] take out the trash\n- [x] dishes\n\n1. [X] done\n');
@@ -260,4 +260,13 @@ test('a reset stops at the --- either side of it, as a page in Work shows no mor
   assert.match(button('# A\n\n---\n\nreset:[]\n'), /data-from="2">/);
   // A rule inside a block isn't the page's.
   assert.match(button('# A\n\n> ---\n\nreset:[]\n\n# B\n'), /data-from="0" data-to="6"/);
+});
+
+test('cleared: a line\'s boxes emptied and its choice let go, as starting over clears them; any other line as it was (gh-337)', () => {
+  assert.equal(cleared('- [x] Done.'), '- [ ] Done.');
+  assert.equal(cleared('  * [X][x][ ] Staged.'), '  * [ ][ ][ ] Staged.');
+  assert.equal(cleared('- (x) Yes'), '- ( ) Yes');
+  assert.equal(cleared('### [x] A section'), '### [ ] A section');
+  assert.equal(cleared('> - [x] Quoted.'), '> - [ ] Quoted.');
+  assert.equal(cleared('Not [x] a box.'), 'Not [x] a box.');
 });

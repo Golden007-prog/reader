@@ -384,3 +384,16 @@ Playing something back (a video, a sound) still works, and Edit still edits the 
 
 An exported page says until when it could be edited, without the count, or that it no longer can.
 Should the page's inputs still write to the file a day after it closed, the server refuses them, a day late so that a server whose clock or time zone isn't yours errs towards open.
+
+## Sent for review
+
+A form can go out for review in a [branch](files.md#versions) with `mode: commenting`, as a [review copy](exporting.md#a-review-copy) or a [live page](exporting.md#a-live-review-page).
+Its reviewer fills it in as you would in Work: boxes ticked, choices picked, fields, blanks and dates filled in.
+What they fill in comes back into the branch, on the lines they answered, with their [asides](asides.md#for-commenting).
+
+They can't change anything else.
+An answer is taken only on a line with something to fill in on it, and only when the line reads as it did once what's filled in is taken out, as [starting over](#starting-over) takes it out.
+What they type follows an aside's rules: no HTML, no image, no link that runs a script.
+A thread's box is yours to tick, and a puzzle isn't played there yet.
+
+On a live page shared by several reviewers, the last to tick a box or fill in a field has it: they're working on it together.

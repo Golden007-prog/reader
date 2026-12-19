@@ -204,7 +204,7 @@ test('the endpoint takes a review of a copy still open with that copy\'s token, 
   const ok = await sendBack(port, { copy: copy.copy, token, changes: [aside('a1'), aside('a2', 'Bye.', 7)] });
   assert.equal(ok.status, 200, ok.text);
   assert.equal(ok.headers['access-control-allow-origin'], '*');
-  assert.deepEqual(JSON.parse(ok.text), { path: 'story.md', copy: copy.copy, asides: 2 });
+  assert.deepEqual(JSON.parse(ok.text), { path: 'story.md', copy: copy.copy, asides: 2, answers: 0 });
   const reviewed = fs.readFileSync(path.join(root, 'story.md'), 'utf8');
   assert.match(reviewed, /^Hello\.\n~m \[ \] Hi back\.$/m);
   assert.match(reviewed, /^Goodbye\.\n~m \[ \] Bye\.$/m);

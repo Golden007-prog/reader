@@ -10,7 +10,10 @@
  *     the edit to go on the editor's undo stack; `drawn` says the page
  *     already shows it, so it needn't be rendered again; `worked: false`
  *     that it's written, as an aside is, not the page's inputs worked, so
- *     a page past its time still takes it (gh-320). Edits asked for
+ *     a page past its time still takes it (gh-320). An edit that only
+ *     answers what's drawn to be filled in, each line on one with a box,
+ *     a choice, a blank or a date, goes up saying `answers: true`, which a
+ *     branch for commenting takes from its reviewer (gh-337). Edits asked for
  *     while one click or key is handled are held to the end of the turn (a
  *     microtask) and go up together, those with the same options as one
  *     edit and one undo. So features that answer the same click (a step
@@ -159,9 +162,22 @@
     const sending = held;
     held = null;
     for (const { edits, opts } of joined([...sending?.values() ?? []])) {
-      up({ type: 'edit', edits: edits.map(rebase), ...opts });
+      const out = edits.map(rebase);
+      up({ type: 'edit', edits: out, ...opts, ...(answering(out) && { answers: true }) });
     }
   };
+  // Whether line `n` has something drawn on it to fill in, not an aside's:
+  // what says what its line reads, answered or not (src/answers.js).
+  const answerableAt = (n) => [...document.querySelectorAll(`[data-line="${n}"]`)]
+    .some((el) => (el.hasAttribute('data-on') || el.hasAttribute('data-text')) && !el.closest('.gm-asides'));
+  /**
+   * Whether `edits` only answer what's drawn to be filled in: each line
+   * written as itself, on a line with a box, a choice, a blank or a date,
+   * not an aside's. For a branch that takes only what's filled in (gh-337).
+   */
+  const answering = (edits) => edits.length > 0 && edits.every((e) => e.before.length === e.after.length
+    && e.to - e.from === e.before.length
+    && e.after.every((l, k) => !/^[ \t]*~/.test(e.before[k]) && !/^[ \t]*~/.test(l) && answerableAt(e.from + k)));
   // The lines written since the page was drawn, as each was last written.
   const written = new Map();
   /**
