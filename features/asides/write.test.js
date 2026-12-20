@@ -340,3 +340,13 @@ test('readKey gives the reviewers and topics the front matter declares, a colour
   const { src: more, alias } = declareReviewer(src, 'Jack');
   assert.deepEqual(readKey(more).reviewers.map((r) => r.alias), ['t', 'm', alias], 'as declareReviewer finds them');
 });
+
+test("a thread about words can be resolved: its line ticked and not differ at its box, past the words and their mark", () => {
+  for (const words of [{ words: 'lazy' }, { words: 'lazy', style: 'circle' }, { words: 'a]b' }]) {
+    const src = writeAside(alias.src, { line: LINE + 1, alias: 'à', box: true, text: 'Which?', ...words });
+    const [a] = readAsides(src).filter((x) => x.box);
+    const at = src.split('\n')[a.line];
+    assert.equal(a.box.off, at, JSON.stringify(words));
+    assert.equal(a.box.on, at.replace(' [ ] Which?', ' [x] Which?'), JSON.stringify(words));
+  }
+});

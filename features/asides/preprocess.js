@@ -203,6 +203,8 @@ export function preprocess(src, key = new Map()) {
 
 /** An aside's box: whether it's ticked, and its line both ways, `on` and `off`. */
 function boxOf(line, checked) {
-  const at = (mark) => line.replace(/^([ \t]*~[^\s~[]*[ \t]+)\[[ xX]\]/, `$1[${mark}]`);
+  // After the aliases, and the words it's about with their mark, if any:
+  // `~m [ ]`, `~m[the lazy dog]{circle} [ ]`, `~m[a\]b] [ ]`.
+  const at = (mark) => line.replace(/^([ \t]*~[^\s~[]*(?:\[(?:\\.|[^\]\\])*\](?:\{[^}\s]*\})?)?[ \t]+)\[[ xX]\]/, `$1[${mark}]`);
   return { checked, on: at('x'), off: at(' ') };
 }
