@@ -271,6 +271,9 @@ Backspace at the start of the text takes off the last chip taken, and one undo t
 
 In your own file, it's in your own voice, plain `~`, unless the front matter declares a reviewer by your first name, as git knows you (`git config user.name`): then it's written with their alias.
 A reviewer's aside starts with a box, `~# [ ]`, as a thread to resolve; your own voice's is a note, and has none.
+A second aside about the same line, in the same voice, with no other aside or reply between, goes on as the next line of the one before it, as it would if you typed it under that one; its own box, if it would have one, is the first one's.
+A topic of its own, or words chosen, makes it an aside of its own.
+On a [review copy](exporting.md#a-review-copy) or a live page, which only add asides, it's refused instead, and says so.
 A page past the time it's open until still takes an aside: it's about the record, and changes nothing in it.
 
 ### For commenting

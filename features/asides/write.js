@@ -215,15 +215,19 @@ function wordsOf(words, nth) {
  * @param {boolean} [aside.box] a thread that can be resolved, `~à [ ]`, as
  *   the page's composer writes a reviewer's aside; not for a reply
  * @param {string} aside.text what it says, markdown; a blank line starts a paragraph
+ * @param {boolean} [aside.join] when it would carry on the aside or reply
+ *   straight above it, the same voice's, write it there, as that one's next
+ *   lines, rather than refuse; its `box` then goes unwritten, as the one
+ *   above has its own. An aside about words is one of its own already
  *
  * Every other line of the file is left as it is. It throws when the line
  * isn't one that's drawn (the front matter, a comment, fenced code, a blank
  * or an aside's own), when an alias or a topic isn't declared, when a
- * reply has no thread to go in, and when it would carry on the aside or
- * reply above it, the same voice's, rather than be one of its own: lines
- * in a row with the same mark are one aside.
+ * reply has no thread to go in, and, without `join`, when it would carry
+ * on the aside or reply above it, the same voice's, rather than be one of
+ * its own: lines in a row with the same mark are one aside.
  */
-export function writeAside(src, { line, alias = '', topics = [], words, nth, style, reply = false, box = false, text } = {}) {
+export function writeAside(src, { line, alias = '', topics = [], words, nth, style, reply = false, box = false, join = false, text } = {}) {
   const { lines, eol } = linesOf(src);
   if (!Number.isInteger(line) || line < 0 || line >= lines.length) throw new RangeError(`No line ${line}: the file has ${lines.length}`);
 
@@ -260,19 +264,22 @@ export function writeAside(src, { line, alias = '', topics = [], words, nth, sty
   if (reply && !thread) throw new RangeError(`Line ${line} has no thread to reply in`);
   const at = thread ? endOf(thread) + 1 : line + 1;
 
-  // It would carry on the one above it, the same voice's.
+  // It would carry on the one above it, the same voice's: refused, or,
+  // with `join`, written as that one's next lines.
+  let carries = false;
   if (thread) {
     const last = reply ? thread.replies?.at(-1) : thread.replies?.length ? null : thread;
     const above = last && (reply ? REPLY_RUN : ASIDE_RUN).exec(lines[last.line])?.[1];
     if (last && above === run && (reply || words == null)) {
-      throw new RangeError(`It would carry on the ${reply ? 'reply' : 'aside'} on line ${last.line}, from the same voice: write it there instead`);
+      if (!join) throw new RangeError(`It would carry on the ${reply ? 'reply' : 'aside'} on line ${last.line}, from the same voice: write it there instead`);
+      carries = true;
     }
   }
 
   // Its lines, each with its mark, indented as the line it's about is.
   const indent = /^[ \t]*/.exec(lines[threads[0]?.line ?? line])[0];
   const mark = `${indent}${reply ? '~~' : '~'}${run}`;
-  const head = `${mark}${words != null ? `[${wordsOf(words, nth)}]${style ? `{${style}}` : ''}` : ''}${box ? ' [ ]' : ''}`;
+  const head = carries ? mark : `${mark}${words != null ? `[${wordsOf(words, nth)}]${style ? `{${style}}` : ''}` : ''}${box ? ' [ ]' : ''}`;
   const written = said.map((l, n) => {
     if (!l.trim()) return mark;
     return `${n ? mark : head} ${escapeAsideLine(l)}`;

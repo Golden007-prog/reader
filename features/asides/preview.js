@@ -919,7 +919,9 @@
       const { writeAside } = await load();
       const was = src.split(/\r?\n/);
       // Where it went in: the one stretch of lines it added, under the line before.
-      const { src: now, line: at, lines: n } = writeAside(src, r);
+      // A second aside from the same voice, straight under its first, goes
+      // on as that one's next line, as typing it would (gh-320).
+      const { src: now, line: at, lines: n } = writeAside(src, { ...r, join: true });
       if (at < 1) throw new Error('An aside goes under a line');
       const added = now.split(/\r?\n/).slice(at, at + n);
       Preview.edit([{ from: at - 1, to: at, before: [was[at - 1]], after: [was[at - 1], ...added] }], { undo: true, worked: false });

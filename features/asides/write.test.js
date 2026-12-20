@@ -350,3 +350,37 @@ test("a thread about words can be resolved: its line ticked and not differ at it
     assert.equal(a.box.on, at.replace(' [ ] Which?', ' [x] Which?'), JSON.stringify(words));
   }
 });
+
+test('writeAside with join writes a second aside from the same voice as the next line of the one above', () => {
+  const once = write(alias.src, { line: LINE + 1, alias: 'à', box: true, text: 'Which dog?' });
+  const twice = write(once.src, { line: LINE + 1, alias: 'à', box: true, join: true, text: 'And why lazy?' });
+  assert.deepEqual(twice.src.split('\n').slice(once.line, twice.line + twice.lines), ['~à [ ] Which dog?', '~à And why lazy?'], 'no box of its own');
+  const all = read(twice.src);
+  assert.equal(all.length, 1, 'one aside');
+  assert.equal(all[0].text, 'Which dog?\nAnd why lazy?');
+  assert.deepEqual(all[0].lines, [once.line, twice.line]);
+  assert.equal(all[0].box?.checked, false, 'still a thread to resolve');
+});
+
+test('writeAside with join writes a second reply from the same voice as the next lines of the one above', () => {
+  let src = writeAside(alias.src, { line: LINE + 1, alias: '#', text: 'First.' });
+  src = writeAside(src, { line: LINE + 1, alias: 'à', reply: true, text: 'A reply.' });
+  const out = write(src, { line: LINE + 1, alias: 'à', reply: true, join: true, text: 'And more,\n\nin a paragraph of its own.' });
+  const [a] = read(out.src);
+  assert.equal(a.replies.length, 1, 'one reply');
+  assert.equal(a.replies[0].text, 'A reply.\nAnd more,\n\nin a paragraph of its own.');
+  assert.equal(out.lines, 3);
+});
+
+test('writeAside with join still starts a new aside for another topic, words or voice, and escapes what it says', () => {
+  const once = writeAside(alias.src, { line: LINE + 1, alias: 'à', text: 'One.' });
+  assert.equal(read(writeAside(once, { line: LINE + 1, alias: 'à', topics: ['c'], join: true, text: 'Two.' })).length, 2);
+  assert.equal(read(writeAside(once, { line: LINE + 1, alias: 'à', words: 'dog', join: true, text: 'Two.' })).length, 2);
+  assert.equal(read(writeAside(once, { line: LINE + 1, alias: '#', join: true, text: 'Two.' })).length, 2, 'another voice');
+  const joined = writeAside(once, { line: LINE + 1, alias: 'à', join: true, text: '[x] not a resolve\n# not a heading' });
+  const all = read(joined);
+  assert.equal(all.length, 1);
+  assert.equal(all[0].box, undefined, 'no box made by what was typed');
+  assert.equal(all[0].text, 'One.\n\\[x] not a resolve\n\\# not a heading', 'escaped, as its markdown');
+  assert.deepEqual(drawn(joined), drawn(alias.src), 'the page reads as it did');
+});

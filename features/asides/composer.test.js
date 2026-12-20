@@ -174,12 +174,17 @@ test('the composer gives its record to whatever the page was set up with, and sa
   assert.equal(p.edits().length, 0, "nothing's written to the file by any sink but reader's own");
 });
 
-test("an aside that would carry on the one above it, in the same voice, isn't written, and the composer says so", async () => {
+test('in reader, an aside that would carry on the one above it, in the same voice, is written as its next line', async () => {
   const p = page(DOC);
   p.beside(at('Two.'));
   await p.write('Another.');
-  assert.match(p.$('.gm-compose-error').textContent, /would carry on the aside/);
-  assert.equal(p.edits().length, 0);
+  assert.equal(p.$('div.gm-composer'), null, 'written, and closed');
+  const sent = p.edits();
+  assert.deepEqual(sent[0]?.edits[0]?.before, ['~# What about two?'], 'under the aside it goes on');
+  const { asides, added } = written(DOC, sent);
+  assert.deepEqual(added, ['~# Another.'], 'no box of its own: the one above has it');
+  assert.equal(asides.length, 1);
+  assert.equal(asides[0].text, 'What about two?\nAnother.');
 });
 
 test('Esc closes the composer, giving the keyboard back to the button, and not the app', () => {
