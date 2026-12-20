@@ -81,7 +81,7 @@ test('the page reads and copies as before: the same blocks, the same text, nothi
   }
   // With every line's span taken away, and what the composer reads, which
   // says nothing (gh-320), the page is as it was.
-  const unwrapped = marked.innerHTML.replace(/<span class="gm-compose-key" hidden="" data-key="[^"]*"><\/span>/, '').replace(/ data-thread="\d+"/g, '').replace(/<span data-line="\d+">|<\/span>/g, '');
+  const unwrapped = marked.innerHTML.replace(/<span class="gm-compose-key" hidden="" data-key="[^"]*"><\/span>/, '').replace(/ data-(?:thread|reply)="\d+"/g, '').replace(/<span data-line="\d+">|<\/span>/g, '');
   assert.equal(unwrapped.replace(/ data-line="\d+"/g, ''), plain.innerHTML.replace(/<\/span>/g, '').replace(/ data-line="\d+"/g, ''));
 });
 

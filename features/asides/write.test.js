@@ -317,3 +317,15 @@ test("readAsides' anchor is one past the line it's about, counted in the file, u
   const about = readAsides(src).map((a) => lines[a.anchor - 1]);
   assert.deepEqual(about, ['First sentence.', 'Second sentence.', 'Second sentence.']);
 });
+
+test("a drawn aside and each reply carry their own first line, the one readAsides gives, where the page is drawn with its lines", () => {
+  const src = ['---', 'reviewer t: Theo', 'reviewer j: Jack', '---', '', 'First sentence.', '~t Hmm,', '~t over two lines.', '~~j Yes.', '~~t And?', 'Second sentence.', '~j Why?', ''].join('\n');
+  const div = new Window().document.createElement('div');
+  div.innerHTML = render(src, { lines: true }).body;
+  const cells = [...div.querySelectorAll('.gm-aside-cell')];
+  const read = readAsides(src);
+  assert.deepEqual(cells.map((c) => Number(c.dataset.thread)), read.map((a) => a.line));
+  assert.deepEqual(cells.map((c) => [...c.querySelectorAll('.gm-reply')].map((r) => Number(r.dataset.reply))), read.map((a) => (a.replies ?? []).map((r) => r.line)));
+  div.innerHTML = render(src).body;
+  assert.equal(div.querySelectorAll('[data-thread], [data-reply]').length, 0, 'not without its lines');
+});

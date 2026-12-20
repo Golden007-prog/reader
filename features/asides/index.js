@@ -152,7 +152,10 @@ function reply(md, r, env) {
   const lead = r.by ? byChips(r.by) : '';
   const opened = !lead ? html : /^<p\b/.test(html) ? html.replace(/^<p\b([^>]*)>/, `<p$1>${lead}`) : `<p>${lead}</p>\n${html}`;
   const style = r.by?.who ? ` style="--by: ${escapeHtml(r.by.who.color)}"` : '';
-  return `<div class="gm-reply${r.by ? ' gm-attributed' : ''}"${style}${voice(r.by, r.about)}>\n${opened}</div>\n`;
+  // Its own first line, as its thread's cell carries `data-thread`, so code
+  // beside the page finds it by line rather than by order (Polish gh-316).
+  const own = env.drawing?.lines ? ` data-reply="${r.line}"` : '';
+  return `<div class="gm-reply${r.by ? ' gm-attributed' : ''}"${style}${voice(r.by, r.about)}${own}>\n${opened}</div>\n`;
 }
 
 /**
