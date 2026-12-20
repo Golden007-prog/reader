@@ -173,6 +173,12 @@ test("the app's ok and warn read where they're drawn, and the toast's ink on war
   }
 });
 
+test("a review's dot, on a file's row, reads at 3:1 on the list, its row and the page around it", () => {
+  for (const [theme, t] of [['light', light], ['dark', dark]]) {
+    for (const ground of ['bg', 'panel', 'row']) readable(t.news, t[ground], `${theme} --news on --${ground}`, 3);
+  }
+});
+
 test("the speaker view's pace reads on its ground", () => {
   for (const [theme, s] of Object.entries(speakers)) {
     for (const ink of ['ahead', 'on-pace', 'behind', 'warn']) for (const ground of ['bg', 'panel']) readable(s[ink], s[ground], `${theme} ${ink} on --${ground}`);

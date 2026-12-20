@@ -207,8 +207,15 @@ function arrived(b, files) {
   if (!files.some(newReview)) return;
   const mark = document.createElement('span');
   mark.className = 'arrived';
+  // A dot, its words for a screen reader and the pointer.
   mark.textContent = 'review in';
-  b.append(mark);
+  mark.title = 'A review came back, not yet opened';
+  // At the name's upper right: the two in a line of their own, over the row's sub.
+  const name = b.querySelector('.name');
+  const line = document.createElement('span');
+  line.className = 'name-line';
+  name.replaceWith(line);
+  line.append(name, mark);
 }
 
 /** A file, or a file and its versions, which opens the main one. */
