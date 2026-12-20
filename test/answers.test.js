@@ -73,6 +73,7 @@ test('a line is answered when only what is filled in on it changes, each feature
   assert.equal(cleared('@ Walked through on: date:2026-12-01[]'), '@ Walked through on: date:[]');
   assert.equal(cleared('I\'d sign it [@ when: tomorrow].'), 'I\'d sign it [@ when].');
   assert.equal(cleared('- (x) No, because [@ why: it isn\'t]'), '- ( ) No, because [@ why]');
+  assert.equal(cleared('A: (x) Yes ( ) [@ Something else: later]'), 'A: ( ) Yes ( ) [@ Something else]');
   assert.equal(cleared('Plain words.'), 'Plain words.');
 
   assert.equal(answerRefused('- [ ] The opening says what we do.', '- [x] The opening says what we do.'), null);
@@ -83,6 +84,8 @@ test('a line is answered when only what is filled in on it changes, each feature
   assert.match(answerRefused('@ Your name:', '@ Your name: ![me](data:image/png;base64,AA)'), /image/);
   assert.match(answerRefused('@ Your name:', '@ Your name: [me](javascript:alert(1))'), /script/);
   assert.match(answerRefused('@ Your name:', '@ Your name: a\nb'), /more than one line/);
+  assert.equal(answerRefused('A: ( ) Yes ( ) No', 'A: ( ) Yes (x) No'), null, 'an answer\'s choice');
+  assert.match(answerRefused('Good (Josh): it worked', 'Good [x] (Josh): it worked'), /changes the copy's own text/, 'a card done is the writer\'s');
   assert.match(answerRefused('~m [ ] Which lane?', '~m [x] Which lane?'), /writer's to tick/);
 });
 
@@ -101,6 +104,15 @@ test('only the lines drawn with something to fill in can be answered: not code, 
   no({ ...answer(FORM, '@ Your name:', '@ Your name: M', 'a3'), kind: 'puzzle' });
   no({ ...answer(FORM, '@ Your name:', '@ Your name: M', 'a4'), lineText: '@ Their name:' });
   assert.equal(checkAnswer(answer(FORM, '@ Your name:', '@ Your name: Maria', 'a5', 'field'), { sent: FORM, alias: 'm', lines }).text, '@ Your name: Maria');
+});
+
+test('an answer\'s choices can be picked, but a retro card\'s mark is the writer\'s', () => {
+  const src = 'Q (Josh): Ship it?\nA: ( ) Yes ( ) [@ Something else]\n\nGood (Josh): it worked\n';
+  const lines = answerable(src);
+  const sent = (start, text) => checkAnswer(answer(src, start, text, 'q1', 'box'), { sent: src, alias: 'm', lines });
+  assert.equal(sent('A:', 'A: ( ) Yes (x) [@ Something else: later]').text, 'A: ( ) Yes (x) [@ Something else: later]');
+  assert.throws(() => sent('Good', 'Good [x] (Josh): it worked'), /./);
+  assert.throws(() => sent('A:', 'A: (x) Yes, please ( ) [@ Something else]'), /./, 'its words changed');
 });
 
 /** The copy as a browser opens it, its own scripts run; `downloads` gets each file Send back saves. */

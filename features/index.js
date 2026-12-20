@@ -34,8 +34,9 @@
  *   page is drawn `closed` past the earliest (src/page.js), and the server
  *   refuses what the page's inputs write long after it.
  * - `clears`: `(line) => line`, for a feature that draws something to
- *   answer on a line (a box, a blank, a date): the line with its answers
- *   cleared, as starting over clears them in the preview. A review copy
+ *   answer on a line (a box, a blank, a date, an answer's choices): the
+ *   line with its answers cleared, as starting over clears them in the
+ *   preview. A review copy
  *   (src/answers.js, gh-337) takes a reviewer's line only when, with every
  *   feature's answers cleared, it reads as the copy's did: answers alone
  *   changed. It needn't know the line is its own: one that isn't comes back

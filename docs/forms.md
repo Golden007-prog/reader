@@ -388,7 +388,7 @@ Should the page's inputs still write to the file a day after it closed, the serv
 ## Sent for review
 
 A form can go out for review in a [branch](files.md#versions) with `mode: commenting`, as a [review copy](exporting.md#a-review-copy) or a [live page](exporting.md#a-live-review-page).
-Its reviewer fills it in as you would in Work: boxes ticked, choices picked, fields, blanks and dates filled in.
+Its reviewer fills it in as you would in Work: boxes ticked, choices picked, an [answer's choices](notes.md#questions-and-answers) too, fields, blanks and dates filled in.
 What they fill in comes back into the branch, on the lines they answered, with their [asides](asides.md#for-commenting).
 
 They can't change anything else.

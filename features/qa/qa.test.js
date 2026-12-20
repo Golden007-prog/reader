@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { render } from '../../src/render.js';
 import { slides } from '../../src/slides.js';
+import { cleared } from './index.js';
 
 test('Q: and A: lines become an exchange', () => {
   const { body } = render('- a bullet\nQ: Why?\nA (Thomas): Because.\n\n   More.\nQ (audience): And?\nA: So.\n\n\\A: plain\n');
@@ -384,4 +385,16 @@ test('braces alone beside a label colour the whole card, its words under it (gh-
   assert.match(body, /<li class="qa qa-card qa-good" style="color: var\(--gm-red\)"/);
   assert.match(body, /Its words\./);
   assert.doesNotMatch(body, />[^<]*\{red\}/);
+});
+
+test('cleared: an answer\'s choice let go, after a list\'s marker too; a card\'s mark and a question kept (gh-337)', () => {
+  assert.equal(cleared('A: ( ) Yes (x) No'), 'A: ( ) Yes ( ) No');
+  assert.equal(cleared('A (Maria): (x) Yes ( ) No'), 'A (Maria): ( ) Yes ( ) No');
+  assert.equal(cleared('- A: (x) Yes ( ) No'), '- A: ( ) Yes ( ) No');
+  assert.equal(cleared('A: ( ) Yes (x) [@ Something else: later]'), 'A: ( ) Yes ( ) [@ Something else: later]', 'the blank is the fields feature\'s');
+  assert.equal(cleared('A: (x) Yes, and then some words'), 'A: ( ) Yes, and then some words');
+  assert.equal(cleared('A: I think (x) is wrong'), 'A: I think (x) is wrong', 'not all choices');
+  assert.equal(cleared('Q: (x) Yes ( ) No'), 'Q: (x) Yes ( ) No');
+  assert.equal(cleared('Good [x] (Josh): (x) it worked'), 'Good [x] (Josh): (x) it worked');
+  assert.equal(cleared('Plain words.'), 'Plain words.');
 });
