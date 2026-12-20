@@ -265,7 +265,7 @@ Press it, and it fills in: the aside is written in place, in the margin, in the 
 Type `#` for the topics the front matter declares, listed by name under what you're writing: the arrows choose one, and Enter or a click takes it, as a chip at the aside's head, with no `#` left in the text.
 Esc leaves a plain `#`, and a `#` no topic starts with, `#2` say, lists nothing.
 Select some words in the line first, and the aside is about them, `~[words]`, and the `#` list has the ways to mark them too, `circle` or `highlight` say.
-⌘↵, **Write**, or leaving it writes the aside into the file under that line, as you'd have typed it; Esc takes it away, and so does leaving it with nothing written.
+The paper airplane, **Write**, or leaving it writes the aside into the file under that line, as you'd have typed it, and so does ⌘↵ (Ctrl+Enter); Esc takes it away, and so does leaving it with nothing written.
 A thread's **Reply** writes a reply in it, `~~`, the same way, at the thread's end.
 Backspace at the start of the text takes off the last chip taken, and one undo takes the aside back out.
 

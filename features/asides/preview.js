@@ -568,7 +568,9 @@
     text.setAttribute('aria-label', head.textContent);
     text.setAttribute('aria-autocomplete', 'list');
     text.setAttribute('aria-controls', `${id}-list`);
-    text.setAttribute('aria-describedby', `${id}-how`);
+    const topical = Boolean(key.topics.length || about.words);
+    // The keys, said to a screen reader, not shown: `#`, shown, where it lists something.
+    text.setAttribute('aria-describedby', topical ? `${id}-how ${id}-keys` : `${id}-keys`);
     text.value = kept.text ?? '';
     row.append(text);
     form.append(row);
@@ -593,13 +595,25 @@
     form.append(said);
     const actions = document.createElement('div');
     actions.className = 'gm-compose-actions';
-    const write = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Write', className: 'gm-compose-write' });
+    // Write, a paper airplane, its name said and shown on hover, so it needs
+    // no translating.
+    const write = Object.assign(document.createElement('button'), { type: 'button', className: 'gm-compose-write', title: 'Write (⌘↵)' });
+    write.setAttribute('aria-label', 'Write');
+    write.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     write.addEventListener('click', () => submit());
-    const how = document.createElement('span');
-    how.className = 'gm-compose-how';
-    how.id = `${id}-how`;
-    how.textContent = key.topics.length || about.words ? '# for a topic · ⌘↵ writes · Esc takes it away' : '⌘↵ writes · Esc takes it away';
-    actions.append(write, how);
+    actions.append(write);
+    if (topical) {
+      const how = document.createElement('span');
+      how.className = 'gm-compose-how';
+      how.id = `${id}-how`;
+      how.textContent = '# for a topic';
+      actions.append(how);
+    }
+    const keys = document.createElement('span');
+    keys.id = `${id}-keys`;
+    keys.hidden = true;
+    keys.textContent = '⌘↵ writes; Esc takes it away';
+    actions.append(keys);
     form.append(actions);
 
     for (const t of kept.topics ?? []) {

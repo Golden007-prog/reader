@@ -343,7 +343,9 @@
   font: 600 0.8rem/1 var(--gm-sans);
   cursor: pointer;
 }
-.gm-compose-write { background: var(--gm-ink); color: var(--gm-paper); border-color: var(--gm-ink); }
+/* Write: a paper airplane, filled in the ink, 24 by 24 to press. */
+.gm-compose-write { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 24px; padding: 0; background: var(--gm-ink); color: var(--gm-paper); border-color: var(--gm-ink); }
+.gm-compose-write svg { display: block; }
 /* A thread's Reply: ↩, no border, at the thread's right end, its name
  * "Reply" said and shown on hover (preview.js); the mark in a control's
  * ink, 3:1, and 24 pixels square to press. */

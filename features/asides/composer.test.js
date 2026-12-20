@@ -483,3 +483,23 @@ test('everything the composer has to press takes 24 pixels square or more, drawn
   for (const c of colours) assert.match(c, /var\(--(?:by|gm-own|gm-aside-rule|gm-(?:control-ink|ink|ink-soft|paper|accent))\)|^(?:0|none|inherit|ButtonText|ButtonFace|Canvas|CanvasText|Highlight|HighlightText)$/, c);
   assert.match(from, /@media \(forced-colors: active\)/);
 });
+
+test('Write is a paper airplane, named for a screen reader, and the keys are said to it, not shown; `#` shown only where it lists something', () => {
+  const p = page();
+  const form = p.beside(at('Two.'));
+  const write = form.querySelector('button.gm-compose-write');
+  assert.equal(write.getAttribute('aria-label'), 'Write');
+  assert.equal(write.title, 'Write (⌘↵)');
+  assert.ok(write.querySelector('svg[aria-hidden="true"]'), 'its mark drawn');
+  assert.equal(write.textContent.trim(), '', 'no word to translate');
+  const shown = [...form.querySelectorAll('.gm-compose-actions > :not([hidden])')].map((n) => n.textContent).join(' ');
+  assert.doesNotMatch(shown, /⌘↵|Esc/, 'no keys shown');
+  assert.equal(form.querySelector('.gm-compose-how').textContent, '# for a topic', 'the page has topics');
+  const said = form.querySelector('textarea').getAttribute('aria-describedby').split(' ').map((id) => p.document.getElementById(id).textContent).join(' ');
+  assert.match(said, /⌘↵ writes; Esc takes it away/);
+  // A page with no topics, and no words chosen: nothing shown.
+  const q = page(DOC.replace('topic c: Coherence\n', ''));
+  const plain = q.beside(at('Two.') - 1);
+  assert.equal(plain.querySelector('.gm-compose-how'), null);
+  assert.match(q.document.getElementById(plain.querySelector('textarea').getAttribute('aria-describedby')).textContent, /⌘↵ writes/);
+});
