@@ -256,6 +256,27 @@ test("the hollow chip sits where its aside will be written, past the asides alre
   assert.equal(parseFloat(add.style.top), 40);
 });
 
+test("between two lines of a paragraph, the button stays with the line above, not back at the paragraph's first", () => {
+  const p = page(DOC, { writer: 'Someone' });
+  const rect = (top, bottom) => () => ({ top, bottom, left: 0, right: 100, width: 100, height: bottom - top, x: 0, y: top });
+  const first = p.line(at('Every ticked'));
+  const second = p.line(at('It says which'));
+  const para = second.closest('p');
+  assert.ok(para !== second && para.contains(first), 'each line of the paragraph is a span in it');
+  first.getClientRects = () => [rect(40, 56)()];
+  second.getClientRects = () => [rect(64, 80)()];
+  para.getClientRects = () => [rect(38, 82)()];
+  para.getBoundingClientRect = rect(38, 82);
+  const add = () => p.$('.gm-compose-add');
+  // Over the paragraph's own box: level with the second line, then between the two.
+  para.dispatchEvent(new p.window.PointerEvent('pointermove', { bubbles: true, clientY: 70 }));
+  assert.equal(parseFloat(add().style.top), 64, 'beside the second line');
+  para.dispatchEvent(new p.window.PointerEvent('pointermove', { bubbles: true, clientY: 60 }));
+  assert.equal(parseFloat(add().style.top), 40, 'between them: beside the first, the line above');
+  para.dispatchEvent(new p.window.PointerEvent('pointermove', { bubbles: true, clientY: 81 }));
+  assert.equal(parseFloat(add().style.top), 64, 'under the last: still beside it');
+});
+
 test("the composer opens level with the button that opened it, not at the top of its line's row", () => {
   // A paragraph with nothing beside it is one row, whose margin starts at its first line.
   const p = page();

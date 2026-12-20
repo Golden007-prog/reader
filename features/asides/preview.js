@@ -310,6 +310,25 @@
     const el = (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.('[data-line]');
     return aboutable(el) ? el : null;
   };
+  /**
+   * The line of `el` at `y`: `el` itself, or, for a block whose lines are
+   * places of their own (gh-316), the one level with `y`, or the nearest
+   * above it. Between two lines the pointer is over the block, which
+   * starts at its first line, so the button would jump back up to it.
+   */
+  function lineIn(el, y) {
+    if (!el || y == null) return el;
+    let best = el;
+    let top = -Infinity;
+    for (const l of el.querySelectorAll('[data-line]')) {
+      if (!aboutable(l)) continue;
+      for (const r of l.getClientRects()) {
+        // The lowest line starting at or above `y`; a later one on the same row, as it's inside.
+        if (r.top <= y && r.top >= top) { top = r.top; best = l; }
+      }
+    }
+    return best;
+  }
 
   // The button beside a line, one on the page, in the margin of the line's
   // row so the keyboard comes to it after the row's own controls.
@@ -455,6 +474,7 @@
       const lines = [...pair.querySelectorAll(SPEAKER_LINE)].filter(aboutable);
       el = lines.filter((l) => [...l.getClientRects()].some((r) => r.top <= e.clientY && e.clientY < r.bottom)).at(-1) ?? null;
     }
+    el = lineIn(el, e.clientY);
     if (el && (el !== target?.el || !add?.classList.contains('gm-on'))) aim(el, { y: e.clientY });
   });
   // The keyboard on a line's control brings the button to that line.
