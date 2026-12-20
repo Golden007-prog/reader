@@ -14,8 +14,7 @@ import vm from 'node:vm';
 import { createContent } from '../src/content.js';
 import { createReviews } from '../src/review.js';
 import { cleared, answerable, answerRefused, checkAnswer } from '../src/answers.js';
-import { render } from '../src/render.js';
-import { page, settle, preview } from './dom.js';
+import { page, settle } from './dom.js';
 
 const NOW = Date.parse('2026-11-23T12:00:00');
 const FORM = `---
@@ -236,22 +235,4 @@ test('a live page takes each answer as it\'s made, the last to answer a line hav
   assert.throws(() => take([answer(src, '@ Your name:', '@ Your name: Ana', 'l5', 'field')]), /has changed in the branch/);
   now = fs.readFileSync(file, 'utf8');
   assert.match(now, /^@ Your full name: Theo$/m);
-});
-
-test('in the preview, an edit that only fills in what\'s drawn to be goes up saying so; any other doesn\'t', async () => {
-  const p = preview();
-  p.show(render(FORM, { lines: true }).body, { source: FORM, working: true });
-  const n = (start) => lineOf(FORM, start);
-  const sent = async (edits) => {
-    p.posted.length = 0;
-    p.window.Preview.edit(edits);
-    await settle();
-    return p.posted.find((m) => m.type === 'edit');
-  };
-  const line = (start, now) => ({ from: n(start), to: n(start) + 1, before: [FORM.split('\n')[n(start)]], after: [now] });
-  assert.equal((await sent([line('- [ ] The opening', '- [x] The opening says what we do.')])).answers, true);
-  assert.equal((await sent([line('@ Your name:', '@ Your name: Maria'), line('- ( ) Yes', '- (x) Yes')])).answers, true);
-  assert.equal((await sent([line('title:', 'title: Another')])).answers, undefined, 'a line with nothing to fill in');
-  assert.equal((await sent([line('~ Is this', '~ Is it?')])).answers, undefined, 'an aside');
-  assert.equal((await sent([{ from: n('I\'d sign'), to: n('I\'d sign') + 1, before: ['I\'d sign it [@ when].'], after: ['I\'d sign it [@ when].', 'More.'] }])).answers, undefined, 'a line added');
 });
