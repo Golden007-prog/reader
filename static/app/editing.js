@@ -3,7 +3,7 @@
  */
 
 import { applyEdits } from '../edits.js';
-import { el, state, deck, readOnly, commenting } from './state.js';
+import { el, state, deck, readOnly } from './state.js';
 import { renderNow, scheduleRender } from './render.js';
 import { scheduleSave } from './saving.js';
 import { loadDeck, showSlide, scheduleDeckReload } from './deck.js';
@@ -138,22 +138,14 @@ export function toLineEdge(end, extend) {
  * though, and not for a field or puzzle, which would lose the keyboard. `drawn` says the page shows the
  * edit already and needn't be rendered again for it. `worked: false` says
  * it isn't the page's inputs being worked, but something written, as an
- * aside is, which a page past its time still takes (gh-320). `answers`
- * says it only fills in what's drawn to be (static/preview-api.js), which
- * a branch for commenting takes from its reviewer (gh-337).
+ * aside is, which a page past its time still takes (gh-320).
  */
-export function applyEdit({ edits, undo = false, drawn = false, worked = true, answers = false }, { fromStage = false } = {}) {
+export function applyEdit({ edits, undo = false, drawn = false, worked = true }, { fromStage = false } = {}) {
   if (state.current?.type !== 'md') return;
   // reader's own file is read, not written: what the page changed is put back.
   if (readOnly()) {
     renderNow();
     return toast('reader\'s own files are read here, not written', true);
-  }
-  // A branch for commenting takes its reviewer's asides and what they fill
-  // in of its form, and nothing else (gh-324, gh-337).
-  if (worked !== false && !answers && commenting()) {
-    renderNow();
-    return toast('This branch is for commenting: you can fill in its form and add asides, and a thread\'s box is the writer\'s to tick', true);
   }
   const t = el.editor;
   const change = applyEdits(t.value, edits);

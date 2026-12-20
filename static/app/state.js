@@ -3,7 +3,6 @@
  * what's known of it on disk, and the deck being presented.
  */
 
-import { commentingAs } from './commenting.js';
 
 
 
@@ -93,14 +92,12 @@ export const isSource = (p) => typeof p === 'string' && p.startsWith(SOURCE);
 export const readOnly = () => Boolean(state.current?.readOnly);
 
 /**
- * Whether the open file is a branch for commenting that who's writing
- * reviews (commenting.js, gh-324): they add asides to it, and nothing else.
+ * The editor takes typing only in Edit, with no deck open, on a file that's
+ * written. A branch in `mode: commenting` is held to it only on a review
+ * copy or a live page: reader is the writer's own (gh-324).
  */
-export const commenting = () => state.current?.type === 'md' && Boolean(commentingAs(el.editor.value, state.writer));
-
-/** The editor takes typing only in Edit, with no deck open, on a file that's written, and not by its reviewer while it's for commenting. */
 export function lockEditor() {
-  el.editor.readOnly = state.working || deck.open || readOnly() || commenting();
+  el.editor.readOnly = state.working || deck.open || readOnly();
 }
 
 export const dirty = () => state.current?.type === 'md' && !readOnly() && el.editor.value !== state.saved;

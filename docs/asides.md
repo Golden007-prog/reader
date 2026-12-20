@@ -287,11 +287,9 @@ mode: commenting
 ---
 ```
 
-Opened in reader by one of the reviewers it declares, as git knows them, only asides can be added to it, from the page, and its [form](forms.md#sent-for-review) filled in: its boxes ticked, its choices picked, its fields, blanks and dates filled in.
-The source can't be typed into, and anything else that would change its text is put back.
+It's held to on the pages a reviewer opens, a [review copy](exporting.md#a-review-copy) or a [live page](exporting.md#a-live-review-page): there only asides can be added, and its [form](forms.md#sent-for-review) filled in, its boxes ticked, its choices picked, its fields, blanks and dates filled in.
 A thread's box is yours to tick, as resolving a thread is the writer's.
-Opened by you, the writer, who isn't one of its reviewers, it's a file as any other.
-A [review copy](exporting.md#a-review-copy) of it holds to the same.
+In reader it's a file as any other, whoever opens it, as reader is the writer's own: a reviewer declared there by your name, so you reply in your own colour, doesn't lock you out of it.
 
 ## A note to whoever opens the file
 
