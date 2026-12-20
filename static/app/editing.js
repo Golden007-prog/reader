@@ -35,6 +35,24 @@ export function insertLink() {
   replaceSelection(text, sel.length + 3, text.length - 1);
 }
 
+// WebKit (Safari) keeps the editor's last typing open while the keyboard is
+// in the page, so each edit the page sends joins the one before it, and one
+// undo takes them all back: three asides, or an aside and what was typed
+// before it. Chromium and Firefox keep them apart. Nothing a script can do
+// to the selection or the focus closes it there; an undo and a redo, which
+// change nothing, do (gh-320).
+const KEEPS_TYPING = typeof navigator !== 'undefined' && navigator.vendor === 'Apple Computer, Inc.';
+
+/** Ends the editor's open typing, so what's put in next is an undo of its own (WebKit). */
+export function closeTyping(t) {
+  if (!KEEPS_TYPING) return;
+  const was = t.value;
+  document.execCommand('undo');
+  document.execCommand('redo');
+  // Should the stack not hold what the editor shows, it's put back as it was.
+  if (t.value !== was) t.value = was;
+}
+
 let row = null;
 
 /**
@@ -152,6 +170,7 @@ export function applyEdit({ edits, undo = false, drawn = false, worked = true, a
   if (undo && !state.working && !deck.open) {
     const had = document.activeElement;
     t.focus({ preventScroll: true });
+    closeTyping(t);
     t.setSelectionRange(change.start, change.end);
     if (!document.execCommand('insertText', false, change.text)) {
       t.setRangeText(change.text, change.start, change.end);
