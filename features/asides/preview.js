@@ -149,10 +149,15 @@
   // though not while it's out of sight, in a folded section, where it has
   // no width: it's measured once it shows (the page grows, and is watched),
   // and folded then if it was folded before.
+  // Otherwise a thread is taken as it is: a click that folds it can make the
+  // page shorter, and so measure again, before the click's own `toggle` has
+  // told `folds`, which would open it again.
+  const measured = new WeakSet();
   function measure() {
     for (const d of document.querySelectorAll('details.gm-thread')) {
       if (d.checkVisibility && !d.checkVisibility()) continue;
       const summary = d.querySelector(':scope > summary');
+      const wasOne = d.classList.contains('gm-one-line');
       let one = d.children.length === 1;
       if (one) {
         d.classList.add('gm-measuring');
@@ -160,7 +165,12 @@
         d.classList.remove('gm-measuring');
       }
       d.classList.toggle('gm-one-line', one);
-      const open = one || (folds.get(firstLine(d)) ?? d.open);
+      // What `folds` says is put back where a thread first shows, after a
+      // render or out of a folded section, and where it stops being a line
+      // and no more, as measuring opened it.
+      const kept = !measured.has(d) || (wasOne && !one);
+      measured.add(d);
+      const open = one || (kept ? folds.get(firstLine(d)) ?? d.open : d.open);
       if (open === d.open) continue;
       if (one) opening.add(d);
       d.open = open;

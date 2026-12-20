@@ -90,8 +90,10 @@ export function frame(html = '', opts) {
   return { window, document: window.document, posted, send };
 }
 
-export function preview({ features = FEATURES, ...opts } = {}) {
+/** `before(window)`, if given, runs before the frame's scripts, to stand in for what the test page lacks. */
+export function preview({ features = FEATURES, before, ...opts } = {}) {
   const f = frame(read('static/preview.html'), { url: 'http://frames.localhost:8734/preview.html', ...opts });
+  before?.(f.window);
   run(f.window, 'static/preview-api.js', 'static/spoken.js', 'static/tone.js', ...features.flatMap((x) => [x.preview ?? []].flat()), 'static/ink.js', 'static/preview.js');
   const show = (body, m = {}) => f.send({ type: 'render', css: '', body, ...m });
   return { ...f, show };
