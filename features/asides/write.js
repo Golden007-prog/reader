@@ -67,6 +67,28 @@ export function keyIn(src) {
 }
 
 /**
+ * The reviewers and topics `src`'s front matter declares, as reader reads
+ * them, in the order it declares them: `{ reviewers: [{ alias, name,
+ * color }], topics: [{ alias, name }] }`, `color` the one written after a
+ * reviewer's name, or null for reader's own. Public, in `reader/asides`, so
+ * code beside reader finds a name already taken as `declareReviewer` does.
+ */
+export function readKey(src) {
+  const { lines } = linesOf(src);
+  const m = matterOf(lines);
+  const written = new Map();
+  if (m) for (let i = m.start + 1; i < m.end - 1; i++) {
+    const e = readEntry(lines[i]);
+    if (e && !written.has(e.alias)) written.set(e.alias, e.color);
+  }
+  const of = (kind) => [...keyOf(lines).values()].filter((e) => e.kind === kind);
+  return {
+    reviewers: of('reviewer').map(({ alias, name }) => ({ alias, name, color: written.get(alias) ?? null })),
+    topics: of('topic').map(({ alias, name }) => ({ alias, name })),
+  };
+}
+
+/**
  * Declares `name` a reviewer in `src`'s front matter, or finds the alias
  * they already have: `{ src, alias, added }`. A new one is given a
  * character no alias in the file uses, from the accented letters on, and

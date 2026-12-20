@@ -4,7 +4,7 @@
  * The feature's own entry point, as it's the one to know its syntax.
  * Changing one is a breaking change (CONTRIBUTING.md).
  *
- *   import { declareReviewer, writeAside, readAsides } from 'reader/asides';
+ *   import { declareReviewer, writeAside, readAsides, readKey, STYLES } from 'reader/asides';
  *   let { src, alias } = declareReviewer(source, 'Maria');
  *   let line;
  *   ({ src, line } = writeAside(src, { line: 41, alias, text: 'Which dog?' }));   // line: 42, where it went
@@ -16,5 +16,6 @@
  * text of their lines blanks with it, to read the lines as the page did.
  */
 
-export { declareReviewer, writeAside, readAsides } from './write.js';
+export { declareReviewer, writeAside, readAsides, readKey } from './write.js';
+export { STYLES } from '../mark.js';
 export { blankComments } from '../source.js';

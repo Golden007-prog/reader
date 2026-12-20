@@ -13,7 +13,7 @@ import path from 'node:path';
 const API = {
   'reader/render': ['FEATURES', 'makeRenderer', 'render', 'titleOf'],
   'reader/export': ['exportHtml'],
-  'reader/asides': ['blankComments', 'declareReviewer', 'readAsides', 'writeAside'],
+  'reader/asides': ['STYLES', 'blankComments', 'declareReviewer', 'readAsides', 'readKey', 'writeAside'],
   'reader/build': ['bundle', 'readerPlugin'],
 };
 
@@ -26,7 +26,7 @@ for (const [name, names] of Object.entries(API)) {
   test(`${name} is imported by its package name, with exactly ${names.join(', ')}`, async () => {
     const mod = await import(name);
     assert.deepEqual(Object.keys(mod).sort(), names);
-    for (const n of names) assert.equal(typeof mod[n], n === 'FEATURES' ? 'object' : 'function', n);
+    for (const n of names) assert.equal(typeof mod[n], n === 'FEATURES' || n === 'STYLES' ? 'object' : 'function', n);
   });
 }
 

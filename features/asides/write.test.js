@@ -11,7 +11,7 @@ import { asides } from './index.js';
 import { ASIDES } from './preprocess.js';
 import { page } from '../../src/page.js';
 import { render } from '../../src/render.js';
-import { declareReviewer, writeAside as write, readAsides, escapeAsideLine } from './write.js';
+import { declareReviewer, writeAside as write, readAsides, readKey, escapeAsideLine } from './write.js';
 
 /** The file it writes, which most of these look at; where it went is tested on its own. */
 const writeAside = (src, aside) => write(src, aside).src;
@@ -328,4 +328,15 @@ test("a drawn aside and each reply carry their own first line, the one readAside
   assert.deepEqual(cells.map((c) => [...c.querySelectorAll('.gm-reply')].map((r) => Number(r.dataset.reply))), read.map((a) => (a.replies ?? []).map((r) => r.line)));
   div.innerHTML = render(src).body;
   assert.equal(div.querySelectorAll('[data-thread], [data-reply]').length, 0, 'not without its lines');
+});
+
+test('readKey gives the reviewers and topics the front matter declares, a colour only where one is written', () => {
+  const src = ['---', 'title: T', 'reviewer t: Theo, teal', 'topic c: Coherence', 'reviewer m: Maria', '---', '', 'Text.', ''].join('\n');
+  assert.deepEqual(readKey(src), {
+    reviewers: [{ alias: 't', name: 'Theo', color: 'teal' }, { alias: 'm', name: 'Maria', color: null }],
+    topics: [{ alias: 'c', name: 'Coherence' }],
+  });
+  assert.deepEqual(readKey('Text.\n'), { reviewers: [], topics: [] });
+  const { src: more, alias } = declareReviewer(src, 'Jack');
+  assert.deepEqual(readKey(more).reviewers.map((r) => r.alias), ['t', 'm', alias], 'as declareReviewer finds them');
 });
