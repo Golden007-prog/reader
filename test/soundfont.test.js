@@ -57,7 +57,7 @@ test('the cache is where each system keeps an app\'s, unless READER_CACHE says',
 let server, frames, site;
 before(async () => {
   site = website();
-  const made = createServer({ root: scratch(), soundfont: { dir: scratch(), get: site.get } });
+  const made = createServer({ root: scratch(), writer: '', soundfont: { dir: scratch(), get: site.get } });
   ({ server } = made);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   frames = `http://127.0.0.1:${await listenFrames(made)}`;

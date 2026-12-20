@@ -17,7 +17,7 @@ export function writer(root) {
   delete env.GIT_DIR;
   delete env.GIT_WORK_TREE;
   return new Promise((resolve) => {
-    execFile('git', ['-C', root, 'config', 'user.name'], { cwd: root, encoding: 'utf8', timeout: 2000, env },
+    execFile('git', ['-C', root, 'config', 'user.name'], { encoding: 'utf8', timeout: 2000, env },
       (err, out) => resolve(err ? '' : firstName(out)));
   });
 }
