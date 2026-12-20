@@ -49,6 +49,16 @@ const BOXES = Symbol('boxes');
 const PLACED = new RegExp(`${OPEN}(\\d+)${CLOSE}`, 'g');
 const AT_HEAD = new RegExp(`^${OPEN}(\\d+)${CLOSE}[ \\t]?`);
 
+/**
+ * `line` with its box or boxes emptied and its choice let go, as starting
+ * over clears them (preview.js): what a review copy compares a line by, to
+ * take only answers from a reviewer (src/answers.js, gh-337).
+ */
+export function cleared(line) {
+  if (HEADING.test(line)) return line.replace(HEADING, (m, lead) => `${lead}[ ]`);
+  return line.replace(TASK, (m, lead, box) => (box === undefined ? `${lead}( )` : `${lead}${box.replace(/\[[xX]\]/g, '[ ]')}`));
+}
+
 export function tasks(md) {
   beforeExtract(md, 'task_lines', (state) => {
     const boxes = [];
@@ -330,6 +340,7 @@ export default {
   // A box is named by the words beside it, a date's among them.
   requires: ['date'],
   plugin: tasks,
+  clears: cleared,
   css: fs.readFileSync(new URL('./tasks.css', import.meta.url), 'utf8'),
   // Drawn into the preview frame, to make it clickable.
   preview: fileURLToPath(new URL('./preview.js', import.meta.url)),

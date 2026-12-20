@@ -5,6 +5,7 @@
 
 
 
+
 const $ = (id) => document.getElementById(id);
 export const el = {
   rootName: $('rootName'), crumb: $('crumb'), copyPath: $('copyPath'), copyFile: $('copyFile'), copyToday: $('copyToday'), saveState: $('saveState'),
@@ -12,7 +13,7 @@ export const el = {
   version: $('version'), helpVersion: $('helpVersion'), theme: $('theme'),
   split: $('split'), sidebar: $('sidebar'), filter: $('filter'), files: $('files'),
   todayBtn: $('todayBtn'), filesNote: $('filesNote'), filesSays: $('filesSays'),
-  newBtn: $('newBtn'), startBtn: $('startBtn'), crumbs: $('crumbs'), newForm: $('newForm'), newName: $('newName'),
+  newBtn: $('newBtn'), startBtn: $('startBtn'), importBtn: $('importBtn'), crumbs: $('crumbs'), newForm: $('newForm'), newName: $('newName'),
   preview: $('preview'), pdfView: $('pdfView'), empty: $('empty'),
   editor: $('editor'), gutter: $('gutter'), gutterToggle: $('gutterToggle'),
   conflict: $('conflict'), reloadBtn: $('reloadBtn'), overwriteBtn: $('overwriteBtn'),
@@ -33,6 +34,7 @@ export const state = {
   files: [],
   today: null,          // the date it is, by the server: which files Today lists
   dayStarts: 0,         // when the server's day starts, in minutes after midnight (`--day-starts`), for the page's Today (gh-269)
+  writer: '',           // who's writing, the first word of `git config user.name`, for an aside written from the page (gh-320)
   starts: new Map(),    // the folders with a series of dated files, by the server, each by its folder: where today's is, or how to start it
   dir: '',              // the folder the file list shows
   group: null,          // or the versions of this file in it, by name
@@ -89,7 +91,11 @@ export const isSource = (p) => typeof p === 'string' && p.startsWith(SOURCE);
  */
 export const readOnly = () => Boolean(state.current?.readOnly);
 
-/** The editor takes typing only in Edit, with no deck open, on a file that's written. */
+/**
+ * The editor takes typing only in Edit, with no deck open, on a file that's
+ * written. A branch in `mode: commenting` is held to it only on a review
+ * copy or a live page: reader is the writer's own (gh-324).
+ */
 export function lockEditor() {
   el.editor.readOnly = state.working || deck.open || readOnly();
 }

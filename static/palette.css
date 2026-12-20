@@ -26,6 +26,7 @@
   --ok: #006b5f;
   --warn: #9d3106;
   --on-warn: #fff;
+  --news: #a87000;   /* a review in, not yet opened: a dot, 3:1 on the list's grounds */
   color-scheme: light;
   --paper: #fff;
   --paper-ink-soft: #645b52;
@@ -48,6 +49,7 @@
   --ok: #81cfc2;
   --warn: #f8926a;
   --on-warn: #1d1b18;
+  --news: #f2c14e;
   color-scheme: dark;
 }
 :root[data-paper="dark"] {
@@ -69,6 +71,7 @@
     --accent: #4f3c28;
     --ok: #004840;
     --warn: #712304;
+    --news: #7a5200;
     --paper-ink-soft: #49423c;
   }
   :root[data-theme="dark"] {
@@ -78,5 +81,6 @@
     --line: #716e6b;
     --accent: #d0b088;
     --warn: #f99f7c;
+    --news: #f7d27a;
   }
 }

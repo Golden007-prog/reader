@@ -60,6 +60,7 @@ function ready(t, { test: npmTest = OK, lint = OK, gh = {} } = {}) {
       '- ( ) A PR replaces it',
     ].join('\n'),
     'retro.md': 'Good (Ada): an open retro card does not hold up the merge.\n',
+    'read/fold.md': 'How folding is wired.\n~# a code read\'s question does not hold it up either\n',
   });
   return { env, day, work, git };
 }
@@ -133,6 +134,7 @@ test('it lists everything in the way', (t) => {
   assert.match(out, /^FAIL {2}nothing left as <fill>: review\.md$/m);
   assert.match(out, /^6 in the way$/m);
   assert.doesNotMatch(out, /retro\.md/, 'the retro waits for after the merge');
+  assert.doesNotMatch(out, /read\//, 'a code read is apart from the batch');
 });
 
 test('a release review is closed by hand: its report\'s commit, See gh-N, stands for a merge, and the steps say to close it', (t) => {

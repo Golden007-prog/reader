@@ -19,6 +19,8 @@
  *   extract(rel, opts)         new files from parts of one, written with what's left
  *   unextract(rel, opts)       and put back, if neither has changed since
  *   resolve(rel)               absolute path, or a PathError
+ *   own(abs)                   a path in reader's own .reader folder, refusing a link along it:
+ *                              `backupRoot`, `trashRoot`, and `reviewsRoot`, the review copies sent (src/review.js)
  *
  * Paths crossing this boundary are always root-relative with `/` separators.
  */
@@ -28,6 +30,7 @@ import path from 'node:path';
 import { dateOf, startable, withDate, withDayInName, daysBetween } from './dates.js';
 import { movedLine } from './page.js';
 import { withEdits } from '../static/edits.js';
+import { setKeys, shortHash } from './branches.js';
 
 export const DOC_EXTS = new Set(['.md', '.markdown']);
 export const LISTED_EXTS = new Set([...DOC_EXTS, '.pdf']);
@@ -58,6 +61,8 @@ export function createContent(rootDir) {
   const root = fs.realpathSync(rootDir);
   const backupRoot = path.join(root, STATE_DIR, 'backups');
   const trashRoot = path.join(root, STATE_DIR, 'trash');
+  const reviewsRoot = path.join(root, STATE_DIR, 'reviews');
+  const basesRoot = path.join(root, STATE_DIR, 'bases');
 
   const inside = (abs) => abs === root || abs.startsWith(root + path.sep);
   const toRel = (abs) => path.relative(root, abs).split(path.sep).join('/');
@@ -180,7 +185,11 @@ export function createContent(rootDir) {
         if (fd !== undefined) fs.closeSync(fd);
       }
     };
-    return list().map((f) => ({ ...f, date: dateOf(f.path, f.type === 'md' ? start(f.path) : '') }));
+    return list().map((f) => {
+      const head = f.type === 'md' ? start(f.path) : '';
+      // A branch that may be a live review page gives its front matter, for the server to judge by its clock.
+      return { ...f, date: dateOf(f.path, head), ...(/^live-until\s*:/m.test(head) && { liveText: head }) };
+    });
   }
 
   function statFile(rel) {
@@ -292,13 +301,37 @@ export function createContent(rootDir) {
     if (!DOC_EXTS.has(path.extname(fromAbs).toLowerCase())) throw new PathError(`not a document: ${from}`);
     if (!DOC_EXTS.has(path.extname(toAbs).toLowerCase())) throw new PathError(`versions must be markdown: ${to}`);
     fs.mkdirSync(path.dirname(toAbs), { recursive: true });
+    // It says what it's a branch of, and the text it started from is kept,
+    // for it to be merged back (src/branches.js).
+    const base = fs.readFileSync(fromAbs, 'utf8');
+    const hash = keepBase(base);
+    const text = setKeys(base, { 'branch-of': `${path.basename(fromAbs)}@${hash}` });
     try {
-      fs.copyFileSync(fromAbs, toAbs, fs.constants.COPYFILE_EXCL);
+      fs.writeFileSync(toAbs, text, { flag: 'wx' });
     } catch (err) {
       if (err.code === 'EEXIST') throw new ConflictError(`${to} already exists`);
       throw err;
     }
     return { path: toRel(toAbs), mtime: fs.statSync(toAbs).mtimeMs };
+  }
+
+  /** Keeps `text` as a branch's base, by its hash, and returns that. */
+  function keepBase(text) {
+    const hash = shortHash(text);
+    const file = own(path.join(basesRoot, `${hash}.md`));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (!fs.existsSync(file)) fs.writeFileSync(file, text, 'utf8');
+    return hash;
+  }
+
+  /** The base a branch started from, by its hash, or null when it isn't kept. */
+  function base(hash) {
+    if (typeof hash !== 'string' || !/^[0-9a-f]{6,64}$/.test(hash)) return null;
+    try {
+      return fs.readFileSync(own(path.join(basesRoot, `${hash}.md`)), 'utf8');
+    } catch {
+      return null;
+    }
   }
 
   /** What `day`'s file in the folder `dir` (`''` being the top) would be made from, and called. */
@@ -578,7 +611,7 @@ export function createContent(rootDir) {
   return { root, resolve, list, dated, read, write, create, branch,
     startable: (day, files = dated()) => startable(files, day),
     startFrom,
-    startDay, copyFrom, copy, promote, rename, trash, restore, extract, unextract, statFile, backupRoot, trashRoot };
+    startDay, copyFrom, copy, promote, rename, trash, restore, extract, unextract, statFile, backupRoot, trashRoot, reviewsRoot, own, keepBase, base };
 }
 
 function pad(n, w = 2) {

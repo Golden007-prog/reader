@@ -1,6 +1,6 @@
 /**
  * Exporting: a document saved as one HTML file (src/export.js), or printed
- * from one.
+ * from one; a branch in `mode: commenting` as a review copy that takes asides (src/review.js).
  *
  * That file draws nothing, so what the preview would draw (a diagram) is
  * drawn here first, in a frame of its own out of sight, and sent with the
@@ -15,9 +15,14 @@ const DRAW_TIMEOUT = 30000;
 
 /** Saves the document at `p`, as it is on disk, as an HTML file. */
 export async function exportDocument(p) {
+  const { blob, name } = await exported(p);
+  save(blob, name ?? `${p.slice(p.lastIndexOf('/') + 1).replace(/\.[^.]*$/, '')}.html`);
+}
+
+function save(blob, name) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(await exported(p));
-  a.download = `${p.slice(p.lastIndexOf('/') + 1).replace(/\.[^.]*$/, '')}.html`;
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
@@ -29,7 +34,7 @@ export async function exportDocument(p) {
  * own, out of sight, whose page runs no scripts.
  */
 export async function printDocument(p) {
-  const html = await (await exported(p)).text();
+  const html = await (await exported(p)).blob.text();
   const frame = document.createElement('iframe');
   frame.sandbox = 'allow-same-origin allow-modals';
   frame.tabIndex = -1;
@@ -72,7 +77,9 @@ async function exported(p) {
     body: JSON.stringify({ path: p, drawn }),
   });
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `${res.status} ${res.statusText}`);
-  return res.blob();
+  // The name the server gives it: a branch for commenting is `story.review.html`.
+  const said = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get('Content-Disposition') ?? '')?.[1];
+  return { blob: await res.blob(), name: said ? decodeURIComponent(said) : null };
 }
 
 /**

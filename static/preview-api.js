@@ -4,11 +4,13 @@
  * puzzle. Loaded before them; static/preview.js, loaded after, puts the
  * rendered document in place and calls the hooks.
  *
- *   Preview.edit(edits, { undo, drawn })
+ *   Preview.edit(edits, { undo, drawn, worked })
  *     Edits to the file go up as lines to replace: lines `from` up to `to`,
  *     which read `before`, become `after` (see edits.js). `undo` asks for
  *     the edit to go on the editor's undo stack; `drawn` says the page
- *     already shows it, so it needn't be rendered again. Edits asked for
+ *     already shows it, so it needn't be rendered again; `worked: false`
+ *     that it's written, as an aside is, not the page's inputs worked, so
+ *     a page past its time still takes it (gh-320). Edits asked for
  *     while one click or key is handled are held to the end of the turn (a
  *     microtask) and go up together, those with the same options as one
  *     edit and one undo. So features that answer the same click (a step
@@ -86,6 +88,25 @@
  *     one of the app's origins, which the server names in the frame's
  *     `<meta name="app">` as its `frame-ancestors` does. What the frame
  *     sends goes to `'*'`: its policy lets nothing but the app frame it.
+ *     On a page of its own, one from the page itself, at its own origin,
+ *     as a script of the page's posts `render` to draw it again.
+ *
+ *   Preview.alone
+ *     Whether the page is on its own, with no app around it (gh-317): a
+ *     page that names no app in a `<meta name="app">`, as a served export
+ *     or a hosted page (gh-204) doesn't. Then nothing goes up, a link is
+ *     followed as a link, and the browser's keys are the browser's.
+ *
+ *   Preview.up(message)
+ *     Sends `message` to the app; on a page of its own, sends it to the
+ *     window as `preview:up` instead, its `detail` the message, for a
+ *     script of the page's to hear.
+ *
+ *   Preview.source, Preview.writer
+ *     The file as the app's editor holds it, set by each render, for what
+ *     writes into it by more than a line it was drawn from (an aside,
+ *     gh-320), or null where the app sends none (a page of its own); and
+ *     who's writing, the first word of their `git config user.name`, or ''.
  *
  *   Preview.deck
  *     Whether a slide is showing, when clicks and keys drive the deck.
@@ -123,6 +144,11 @@
  */
 (() => {
   const APP = (document.querySelector('meta[name="app"]')?.content ?? '').split(/\s+/).filter(Boolean);
+  const ALONE = APP.length === 0;
+  const up = (message) => {
+    if (ALONE) window.dispatchEvent(new CustomEvent('preview:up', { detail: message }));
+    else window.parent.postMessage(message, '*');
+  };
   const hooks = [];
   const pending = new Set();
   // The edits asked for in this turn, under their options, in the order asked.
@@ -133,7 +159,8 @@
     const sending = held;
     held = null;
     for (const { edits, opts } of joined([...sending?.values() ?? []])) {
-      window.parent.postMessage({ type: 'edit', edits: edits.map(rebase), ...opts }, '*');
+      const out = edits.map(rebase);
+      up({ type: 'edit', edits: out, ...opts });
     }
   };
   // The lines written since the page was drawn, as each was last written.
@@ -260,9 +287,13 @@
       // The same again is still heard.
       heard.textContent = heard.textContent === text ? `${text}\u00a0` : text;
     },
-    fromApp: (e) => e.source === window.parent && APP.includes(e.origin),
+    fromApp: (e) => (ALONE ? e.source === window && e.origin === window.location.origin : e.source === window.parent && APP.includes(e.origin)),
+    alone: ALONE,
+    up,
     deck: false,
     address: {},
+    source: null,
+    writer: '',
     // Minutes after midnight that the day starts, as the server's
     // `--day-starts` says, sent with each page.
     dayStarts: 0,
@@ -279,7 +310,7 @@
     },
     setAddress(params) {
       this.address = { ...params };
-      window.parent.postMessage({ type: 'address', params: this.address }, '*');
+      up({ type: 'address', params: this.address });
       window.dispatchEvent(new Event('preview:address'));
     },
     get workable() {

@@ -155,6 +155,25 @@ function answerChoices(written, line, head, marked) {
 }
 
 /**
+ * `line` with an answer's choice let go, as starting over lets it go
+ * (preview.js): an `A:` line that's all choices, at the margin or after a
+ * list's marker, with none picked. A blank in a choice's words is the
+ * fields feature's to clear, and a card's `[x]` stays, as marking a card
+ * done is the writer's. What a review copy compares a line by, to take
+ * only answers from a reviewer (src/answers.js, gh-337).
+ */
+export function cleared(line) {
+  const text = String(line);
+  for (const marked of [false, true]) {
+    const lead = (marked ? /^[ \t]*\S+[ \t]+/ : /^[ \t]*/).exec(text)?.[0].length ?? 0;
+    if (QA.exec(text.slice(lead))?.[1] !== 'A') continue;
+    const found = answerChoices(text, 0, 'A', marked);
+    if (found) return found.off;
+  }
+  return text;
+}
+
+/**
  * Rewrites `Q:`, `A:`, card and vote lines as list items, noting who spoke
  * on each. A vote keeps its `+1` as the item's text, so the item is never
  * empty (an empty one would join the line before); labelling takes it off.
@@ -529,6 +548,7 @@ export default {
   name: 'qa',
   plugin: qa,
   css: fs.readFileSync(new URL('./qa.css', import.meta.url), 'utf8'),
+  clears: cleared,
   // Drawn into the preview frame, to make a card's label clickable.
   preview: fileURLToPath(new URL('./preview.js', import.meta.url)),
 };

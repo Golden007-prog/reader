@@ -257,6 +257,40 @@ Hovering a mark or an aside about it picks out both, and the line. A
 mark's topic shows on hover too, and a screen reader says it, so it isn't
 known only by its colour.
 
+## Writing one from the page
+
+In Work and in Edit, an aside can be written from the page as well as typed in the source.
+Point beside a line, and your chip shows in the margin level with it, hollow, where your aside's chip will sit (a hollow `+` in your own voice, which has no chip).
+Press it, and it fills in: the aside is written in place, in the margin, in the aside's own type, as it'll read.
+Type `#` for the topics the front matter declares, listed by name under what you're writing: the arrows choose one, and Enter or a click takes it, as a chip at the aside's head, with no `#` left in the text.
+Esc leaves a plain `#`, and a `#` no topic starts with, `#2` say, lists nothing.
+Select some words in the line first, and the aside is about them, `~[words]`, and the `#` list has the ways to mark them too, `circle` or `highlight` say.
+The paper airplane, **Write**, or leaving it writes the aside into the file under that line, as you'd have typed it, and so does ⌘↵ (Ctrl+Enter); Esc takes it away, and so does leaving it with nothing written.
+A thread's **Reply** writes a reply in it, `~~`, the same way, at the thread's end.
+Backspace at the start of the text takes off the last chip taken, and one undo takes the aside back out.
+
+In your own file, it's in your own voice, plain `~`, unless the front matter declares a reviewer by your first name, as git knows you (`git config user.name`): then it's written with their alias.
+A reviewer's aside starts with a box, `~# [ ]`, as a thread to resolve; your own voice's is a note, and has none.
+A second aside about the same line, in the same voice, with no other aside or reply between, goes on as the next line of the one before it, as it would if you typed it under that one; its own box, if it would have one, is the first one's.
+A topic of its own, or words chosen, makes it an aside of its own.
+On a [review copy](exporting.md#a-review-copy) or a live page, which only add asides, it's refused instead, and says so.
+A page past the time it's open until still takes an aside: it's about the record, and changes nothing in it.
+
+### For commenting
+
+A [branch](files.md#versions) sent for review says so with `mode: commenting` in its front matter, as Google Docs' Commenting does, and its byline says "Commenting":
+
+```markdown
+---
+reviewer m: Maria
+mode: commenting
+---
+```
+
+It's held to on the pages a reviewer opens, a [review copy](exporting.md#a-review-copy) or a [live page](exporting.md#a-live-review-page): there only asides can be added, and its [form](forms.md#sent-for-review) filled in, its boxes ticked, its choices picked, its fields, blanks and dates filled in.
+A thread's box is yours to tick, as resolving a thread is the writer's.
+In reader it's a file as any other, whoever opens it, as reader is the writer's own: a reviewer declared there by your name, so you reply in your own colour, doesn't lock you out of it.
+
 ## A note to whoever opens the file
 
 An HTML comment on lines of its own is left out of the page, asides

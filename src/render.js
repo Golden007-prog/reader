@@ -17,6 +17,7 @@ import { accentCss } from './accent.js';
 import { FEATURES, checkRequires } from '../features/index.js';
 import { page as pageRule } from './page.js';
 import { headingIds, anchors } from './anchors.js';
+import { lineOfEach } from '../features/source.js';
 
 // Whether to mark each block with its line: the core's, as no feature reads it.
 const LINES = Symbol('lines');
@@ -39,7 +40,7 @@ function markdown(features) {
   // Every heading's id, from its words (anchors.js).
   md.use(headingIds);
   md.core.ruler.push('reader_lines', (state) => {
-    if (state.env[LINES] && !state.inlineMode && !state.env.nested) markLines(state.tokens, state.env);
+    if (state.env[LINES] && !state.inlineMode && !state.env.nested) markLines(state.tokens, state.env, state.Token);
   });
   return md;
 }
@@ -69,7 +70,8 @@ export function titleOf(meta, file) {
  * `'present'`, a slide being presented, where the deck keeps the page's
  * fields shut, or `'export'`, a page that will run no script of the app's,
  * so draws nothing that would wait on one. Features read it, with whether
- * this is a whole file or a part of one (`layout`), on `env.drawing`.
+ * this is a whole file or a part of one (`layout`), and whether it's drawn
+ * with its lines, for a script on the page to write by, on `env.drawing`.
  * `background` is what's behind the page (see background.js) when it isn't
  * the front matter's to say: a slide's own, or its deck's, or null for none.
  * `fonts` is likewise the front matter that names the fonts (see fonts.js)
@@ -98,7 +100,7 @@ export function makeRenderer(features) {
 function renderWith(md, features, src, { file, read, line = 0, shared = {}, frontMatter, lines = false, background, fonts, drawn, for: purpose = 'preview', now, layout } = {}) {
   if (!PURPOSES.includes(purpose)) throw new Error(`A page is drawn for one of ${PURPOSES.join(', ')}, not ${purpose}`);
   const text = src || '';
-  const drawing = { for: purpose, what: layout && layout !== 'page' ? 'part' : 'file' };
+  const drawing = { for: purpose, what: layout && layout !== 'page' ? 'part' : 'file', lines: Boolean(lines) };
   const env = { lineBase: line, file, read, shared, frontMatter, drawn, drawing, now, [LINES]: lines };
   const tokens = md.parse(text, env);
   const meta = env.frontMatter || {};
@@ -140,13 +142,67 @@ export function renderNotes(src) {
  * `data-line`, 0-based. Token maps count lines of what's left once the
  * front matter, comments and asides are off, so they're traced back through `env.sourceLines`. Asides aren't
  * marked: they're parsed apart, and set beside the line they follow.
+ * Each line of a block's text is marked too, when it has more than one
+ * (`lineSpans`).
  */
-function markLines(tokens, env) {
+function markLines(tokens, env, Token) {
   const base = env.lineBase ?? 0;
+  const lineOf = (n) => String(base + (env.sourceLines?.[n] ?? n));
   for (const t of tokens) {
+    if (t.type === 'inline') lineSpans(t, lineOf, Token);
     if (!t.block || !t.map || t.nesting < 0 || t.type === 'inline') continue;
-    t.attrSet('data-line', String(base + (env.sourceLines?.[t.map[0]] ?? t.map[0])));
+    t.attrSet('data-line', lineOf(t.map[0]));
   }
+}
+
+/**
+ * The lines of a paragraph's text, a list item's or a quote's, each in a
+ * `<span data-line>` of its own when there's more than one (gh-316), so a
+ * click, a selection or a scroll finds the line of the file it's on. A
+ * line is a place, not a break: the spans are inline, the soft break
+ * between them is as it was, and the page wraps, copies and reads aloud as
+ * before. A break inside emphasis or a link leaves the rest of it with the
+ * line it began on, and the line after it starts once it's closed, as a
+ * code span over two lines does. Text whose lines can't be counted is left
+ * one block. What a feature opens the block with, a box or a field, stays
+ * its first child, outside the first line's span, for what finds it there
+ * (`li > input.task-box`, a card's box laid over it).
+ */
+// markdown's own inline tokens with nothing in them, which are a line's text: any other is a feature's.
+const MARKDOWN_LEAVES = new Set(['text', 'code_inline', 'image', 'softbreak', 'hardbreak', 'html_inline', 'entity']);
+
+function lineSpans(inline, lineOf, Token) {
+  const children = inline.children;
+  if (!inline.map || !children?.length) return;
+  const lines = lineOfEach(inline);
+  if (!lines || !inline.content.includes('\n')) return;
+  const isBreak = (c) => c.type === 'softbreak' || c.type === 'hardbreak';
+  const out = [];
+  let open = null;
+  let depth = 0;
+  const close = () => {
+    if (open != null) out.push(new Token('source_line_close', 'span', -1));
+    open = null;
+  };
+  children.forEach((c, i) => {
+    // A code span over lines is with the line it began on: what's after it, on the line it ends on.
+    const k = lines[i];
+    if (isBreak(c)) {
+      if (!depth) close();
+    } else if (!depth && open !== k && !c.nesting && !MARKDOWN_LEAVES.has(c.type)) {
+      // A feature's own, opening the line: it marks its own line, if it would.
+    } else if (!depth && open !== k) {
+      close();
+      const t = new Token('source_line_open', 'span', 1);
+      t.attrSet('data-line', lineOf(inline.map[0] + k));
+      out.push(t);
+      open = k;
+    }
+    out.push(c);
+    depth = Math.max(0, depth + c.nesting);
+  });
+  close();
+  inline.children = out;
 }
 
 const FIGURE = /<p((?: data-line="\d+")?)>(<img src="[^"]*" alt="([^"]*)"(?: title="([^"]*)")?(?: style="[^"]*")?>)<\/p>/g;

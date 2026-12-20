@@ -117,3 +117,76 @@ test('a step naming no action, or two, stops it before anything starts', (t) => 
     assert.doesNotMatch(out, /reader open at/);
   }
 });
+
+// A day folder of items, each { 'gh-N/steps-x.json': steps file, 'gh-N/try-x.md': text }.
+function day(t, files) {
+  const dir = scratch(t);
+  for (const [rel, body] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), typeof body === 'string' ? body : JSON.stringify(body));
+  }
+  return dir;
+}
+const browseDay = (dir, ...args) => {
+  const r = spawnSync(process.execPath, [BROWSE, '--day', dir, '--repo', REPO, ...args], { encoding: 'utf8', timeout: 20000 });
+  const out = r.stdout + r.stderr;
+  return { status: r.status, out, lines: out.trim().split('\n') };
+};
+
+test('a steps file that says how it\'s run needs no file and no options: it opens its try file, in its browsers and themes', (t) => {
+  const dir = day(t, {
+    'try-cards.md': '# Cards\n',
+    'steps-cards.json': { try: 'try-cards.md', browser: 'chromium,webkit', theme: ['dark'], steps: [{ click: '#x' }] },
+  });
+  const r = spawnSync(process.execPath, [BROWSE, '--steps', path.join(dir, 'steps-cards.json'), '--repo', REPO, '--plan'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.stdout.trim().split('\n').filter((l) => /^(run|skip)/.test(l)), ['run   Chromium, dark', 'run   WebKit, dark']);
+  // The command line wins.
+  const over = spawnSync(process.execPath, [BROWSE, '--steps', path.join(dir, 'steps-cards.json'), '--repo', REPO, '--browser', 'firefox', '--plan'], { encoding: 'utf8' });
+  assert.deepEqual(over.stdout.trim().split('\n').filter((l) => l.startsWith('run')), ['run   Firefox, dark']);
+});
+
+test('--day runs every steps file in the day as it says, Safari\'s together at the end', (t) => {
+  const dir = day(t, {
+    'gh-1/try-a.md': '# A\n',
+    'gh-1/steps-a.json': { try: 'try-a.md', browser: 'chromium,safari', steps: [{ click: '#x' }] },
+    'gh-2/try-b.md': '# B\n',
+    'gh-2/steps.json': { try: 'try-b.md', browser: 'all', theme: 'light', steps: [{ wait: '.gm-doc', frame: true }] },
+  });
+  const { status, lines } = browseDay(dir, '--plan');
+  assert.equal(status, 0, lines.join('\n'));
+  assert.deepEqual(lines.filter((l) => /^(run|skip)/.test(l)), [
+    'run   gh-1/steps-a.json: Chromium',
+    'run   gh-2/steps.json: Chromium, light',
+    'run   gh-2/steps.json: Firefox, light',
+    'run   gh-2/steps.json: WebKit, light',
+    'run   gh-1/steps-a.json: Safari Technology Preview',
+    'run   gh-2/steps.json: Safari Technology Preview, light',
+  ]);
+});
+
+test('--day lists a steps file that doesn\'t say its try file, or names one that isn\'t there, and exits 1 for it', (t) => {
+  const dir = day(t, {
+    'gh-1/steps-old.json': [{ click: '#x' }],
+    'gh-2/steps.json': { try: 'try-gone.md', steps: [{ click: '#x' }] },
+    'gh-3/try-c.md': '# C\n',
+    'gh-3/steps.json': { try: 'try-c.md', zoom: 2, browser: 'safari,webkit', steps: [{ click: '#x' }] },
+  });
+  const plan = browseDay(dir, '--plan');
+  assert.match(plan.out, /^skip {2}gh-1\/steps-old\.json: it doesn't say its try file;/m);
+  assert.match(plan.out, /^skip {2}gh-2\/steps\.json: its try file, gh-2\/try-gone\.md, isn't there$/m);
+  // A zoomed check is Playwright's: Safari is skipped, WebKit runs.
+  assert.match(plan.out, /^run {3}gh-3\/steps\.json: WebKit$/m);
+  assert.match(plan.out, /^skip {2}gh-3\/steps\.json: Safari Technology Preview: --zoom and --forced-colors/m);
+  // Not --plan, with nothing runnable but what's skipped: it says so and fails, starting no browser.
+  const only = day(t, { 'gh-1/steps-old.json': [{ click: '#x' }] });
+  const r = browseDay(only);
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.out, /1 steps file couldn't be run, listed above/);
+});
+
+test('--day without a day folder says how to run it', (t) => {
+  const r = browseDay(path.join(scratch(t), 'nowhere'));
+  assert.equal(r.status, 2);
+  assert.match(r.out, /browse\.mjs --day <day folder> --repo <reader checkout>/);
+});

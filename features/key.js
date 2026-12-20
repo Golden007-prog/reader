@@ -36,7 +36,8 @@ import { inFamily } from './color.js';
 // The front matter keys the key is declared with: `reviewer #: Josh`, `topic c: Coherence`.
 export const KEYS = ['reviewer', 'topic'];
 
-const ENTRY = /^\s*(reviewer|topic)\s+(\S)\s*:\s*(.+?)\s*$/i;
+// The name is trimmed after, as a lazy name before `\s*$` takes time growing with the square of a run of spaces.
+const ENTRY = /^\s*(reviewer|topic)\s+(\S)\s*:(.*)$/i;
 const COLOR = /^(?:#[0-9a-f]{3,8}|[a-z]+)$/i;
 
 // The family's hues, as features/asides/asides.css names them for a key, which read as
@@ -47,7 +48,8 @@ const PALETTE = Array.from({ length: 8 }, (_, i) => `var(--gm-key-${i + 1})`);
 export function readEntry(line) {
   const m = ENTRY.exec(line);
   if (!m || m[2] === '~') return null;
-  const [name, ...after] = m[3].split(/\s*,\s*/);
+  // Split on the bare comma and trim, as /\s*,\s*/ is as slow on a run of spaces.
+  const [name, ...after] = m[3].split(',').map((s) => s.trim());
   if (!name) return null;
   let color = null;
   let style = null;

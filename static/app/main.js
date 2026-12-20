@@ -18,6 +18,7 @@ import { present, closeDeck, back, next, deckKey, onSpeakerMessage, revealed } f
 import { wireFit } from './fit.js';
 import { wireSync } from './sync.js';
 import { printDocument } from './exporting.js';
+import { setUpReviews } from './reviewing.js';
 import { wireLines, copyLines, goToLines } from './lines.js';
 import { readAddress, writeAddress, writeHeading } from './address.js';
 import { wireOutline } from './outline.js';
@@ -39,6 +40,7 @@ async function init() {
   state.rootName = info.name;
   state.root = info.root;
   state.dayStarts = Number(info.dayStarts) || 0;
+  state.writer = typeof info.writer === 'string' ? info.writer : '';
   el.rootName.textContent = info.name;
   el.rootName.title = info.root;
   showVersion(info.version);
@@ -174,6 +176,7 @@ function wire() {
   el.copyToday.addEventListener('click', () => makeCopy(true));
   setUpSideIcons();
   setUpCopy();
+  setUpReviews();
   el.newForm.addEventListener('submit', (e) => {
     e.preventDefault();
     createFile(el.newName.value.trim());

@@ -275,6 +275,29 @@ The service retries each failed request up to three times, then gives up
   compared too, apart from the text and as written: a name, a number or
   each mark of punctuation is a word.
 
+## Only in this branch
+
+A `::: unmerged` block is drawn as everything else is, set a little apart under the label "Only in this branch".
+It's for what a [branch](files.md#versions) has only for itself, such as a reviewer's instructions: when the branch is merged into the file it's a branch of, the block is left out.
+Other names on its fence are its styles, as on any `:::` block.
+
+::: tabs
++++ Source
+```markdown
+::: unmerged
+## Review instructions
+
+Read it once through, then mark what drags.
+:::
+```
++++ Rendered
+::: unmerged
+## Review instructions
+
+Read it once through, then mark what drags.
+:::
+:::
+
 ## Callouts
 
 A blockquote that opens with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`,

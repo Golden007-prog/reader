@@ -57,8 +57,6 @@ title: Review ${date}
 ${REVIEWERS}
 ${OUTCOME}
 tags: ${opt('tag')}
-multibox:
-  stages: heard, agreed, done
 ---
 
 <fill: one line on what this batch is.>
@@ -84,7 +82,7 @@ progress:[]
 
 ${looks.map(({ n, title: t }) => `### gh-${n} ${t}
 
-- [ ][ ][ ] [Its file](gh-${n}/review.md), ${link(n)}: <fill: one line of where it stands>.
+- [ ] [Its file](gh-${n}/review.md), ${link(n)}: <fill: one line of where it stands>.
 `).join('\n')}
 ## Done, nothing to look at
 progress:[]

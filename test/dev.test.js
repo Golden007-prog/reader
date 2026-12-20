@@ -28,7 +28,8 @@ function staticDir(t) {
 }
 
 async function listening(t, opts) {
-  const { server } = createServer({ root: scratch(t), ...opts });
+  // The writer said, so no git runs in the folder: Windows won't remove a folder a process is in.
+  const { server } = createServer({ root: scratch(t), writer: '', ...opts });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(() => server.close());
   return `http://127.0.0.1:${server.address().port}`;

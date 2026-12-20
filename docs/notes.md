@@ -115,6 +115,8 @@ A: ( ) Yes ( ) No ( ) [@ Something else]
 The line has to start with a choice, each with words after it, or it's read
 as typed: `A: I'd say (x) marks the spot` is only an answer. [Start
 over](forms.md#starting-over) clears the choice picked, and the blank.
+Sent [for review](forms.md#sent-for-review), a reviewer can pick one, as they
+fill in a form; a card's `[x]` is still yours to mark.
 
 ## Retro cards and votes
 

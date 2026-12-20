@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createContent, PathError, ConflictError } from '../src/content.js';
+import { branchOf } from '../src/branches.js';
 
 function fixture() {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'reader-test-'));
@@ -109,7 +110,9 @@ test('create defaults to untitled, adds .md, and does not clobber', () => {
 test('branch copies a document to a new name, never over another', () => {
   const { root, content } = fixture();
   assert.equal(content.branch('a.md', 'a.draft.md').path, 'a.draft.md');
-  assert.equal(fs.readFileSync(path.join(root, 'a.draft.md'), 'utf8'), '# a\n');
+  const text = fs.readFileSync(path.join(root, 'a.draft.md'), 'utf8');
+  assert.match(text, /^---\nbranch-of: a\.md@[0-9a-f]{12}\n---\n# a\n$/, 'it says what it is a branch of');
+  assert.equal(content.base(branchOf(text).hash), '# a\n', 'and the text it started from is kept');
   assert.throws(() => content.branch('a.md', 'a.draft.md'), ConflictError);
   assert.throws(() => content.branch('a.md', 'a.draft.txt'), PathError);
 });
@@ -129,7 +132,7 @@ test('promote swaps a version in as the main one, and its backups go with it', (
 
   const backups = (rel) => fs.readdirSync(path.join(content.backupRoot, rel)).map((f) => fs.readFileSync(path.join(content.backupRoot, rel, f), 'utf8'));
   assert.deepEqual(backups('a.oct2.md'), ['# a\n']);
-  assert.deepEqual(backups('a.md'), ['# a\n']);
+  assert.deepEqual(backups('a.md').map((t) => t.replace(/^---\nbranch-of: .*\n---\n/, '')), ['# a\n']);
   assert.equal(fs.existsSync(path.join(content.backupRoot, 'a.arc1.md')), false);
 });
 

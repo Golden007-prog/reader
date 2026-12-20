@@ -1,0 +1,18 @@
+/* only in this branch: drawn as usual, a rule beside it and a label above;
+   the rule in a control's ink, held at 3:1 on the paper (Polish gh-323) */
+.unmerged {
+  margin: var(--gm-space-5) 0;
+  padding: var(--gm-space-2) 0 var(--gm-space-2) var(--gm-space-4);
+  border-left: 3px dashed var(--gm-control-ink);
+}
+.unmerged::before {
+  content: "Only in this branch";
+  display: block;
+  margin-bottom: var(--gm-space-2);
+  color: var(--gm-ink-soft);
+  font: 600 0.72rem/1.2 var(--gm-sans);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.unmerged > :first-child { margin-top: 0; }
+.unmerged > :last-child { margin-bottom: 0; }

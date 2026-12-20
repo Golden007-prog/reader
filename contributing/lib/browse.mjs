@@ -40,6 +40,18 @@
 // checked before anything starts, with or without --plan: one that names no
 // action, or more than one, stops it with 2.
 //
+// A steps file may also say how it's run, as an object with its steps under
+// "steps", so it can be run again without the command that ran it:
+//   { "try": "try-cards.md", "browser": "all", "theme": "light,dark",
+//     "phone": false, "zoom": 1, "forced-colors": false, "dev": false, "steps": [ … ] }
+// "try" is the file it opens, relative to the steps file, and the rest are the
+// options above; what's given on the command line wins. Then
+//   node browse.mjs --day <day folder> --repo <reader checkout> [--plan]
+// runs every steps file in a day folder (steps*.json, anywhere in it) as it
+// says, each one's shots and page in the shots/ beside it: Playwright's
+// browsers first, then Safari's runs together at the end, after one warning.
+// A steps file that doesn't say its try file is listed, and it exits 1.
+//
 // Steps are a JSON array, each one an object with one action. `frame: true`
 // means inside the rendered page (#preview); without it, the app around it.
 //   { "work": true }                          into Work, as a workbook opens
@@ -77,32 +89,68 @@ const THEMES = ['light', 'dark'];
 const NOT_STARTED = 4;
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
+// How a run is seen, which a steps file can say for itself and the command line overrides.
+const RUN_KEYS = ['browser', 'theme', 'phone', 'zoom', 'forced-colors', 'dev'];
+const RUN_DEFAULTS = { browser: 'chromium', theme: undefined, phone: false, zoom: '1', 'forced-colors': false, dev: false };
+
+/**
+ * A steps file: a list of steps, or an object saying how it's run, which
+ * --day needs, its try file relative to it:
+ *   { "try": "try-cards.md", "browser": "all", "theme": "light,dark",
+ *     "phone": false, "zoom": 1, "forced-colors": false, "dev": false, "steps": [...] }
+ * -> { steps, try, run }, `try` resolved, `run` only the keys it gave; steps
+ * null when it's neither.
+ */
+function stepsFile(p) {
+  const read = JSON.parse(fs.readFileSync(p, 'utf8'));
+  if (Array.isArray(read)) return { steps: read, try: null, run: {} };
+  if (!read || typeof read !== 'object' || !Array.isArray(read.steps)) return { steps: null, try: null, run: {} };
+  const run = {};
+  for (const k of RUN_KEYS) {
+    if (read[k] == null) continue;
+    run[k] = Array.isArray(read[k]) ? read[k].join(',') : typeof read[k] === 'boolean' ? read[k] : String(read[k]);
+  }
+  return { steps: read.steps, try: typeof read.try === 'string' ? path.resolve(path.dirname(p), read.try) : null, run };
+}
+
+const USAGE = `usage: browse.mjs <file.md> --steps <steps.json> --repo <reader checkout> [--browser chromium|webkit|firefox|safari|all] [--theme light|dark|light,dark] [--phone] [--zoom 2] [--forced-colors] [--dev] [--out <dir>] [--plan]
+       browse.mjs --steps <steps.json> --repo <reader checkout> …, when the steps file names its try file
+       browse.mjs --day <day folder> --repo <reader checkout> [--plan]`;
 
 const { values: opt, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     steps: { type: 'string' },
+    day: { type: 'string' },
     repo: { type: 'string', default: process.cwd() },
-    browser: { type: 'string', default: 'chromium' },
+    // No defaults for how it's seen: what isn't given comes from the steps file, then RUN_DEFAULTS.
+    browser: { type: 'string' },
     theme: { type: 'string' },
-    phone: { type: 'boolean', default: false },
-    zoom: { type: 'string', default: '1' },
-    'forced-colors': { type: 'boolean', default: false },
-    dev: { type: 'boolean', default: false },
+    phone: { type: 'boolean' },
+    zoom: { type: 'string' },
+    'forced-colors': { type: 'boolean' },
+    dev: { type: 'boolean' },
     out: { type: 'string', default: 'shots' },
     'step-timeout': { type: 'string', default: '8000' },
     timeout: { type: 'string', default: '120000' },
     plan: { type: 'boolean', default: false },
   },
 });
-const file = positionals[0] && path.resolve(positionals[0]);
 const repo = path.resolve(opt.repo);
+if (opt.day) await runDay();
+// A steps file may say how it's run (stepsFile), and the command line overrides it.
+const spec = opt.steps && fs.existsSync(opt.steps) ? stepsFile(opt.steps) : null;
+for (const k of RUN_KEYS) opt[k] ??= spec?.run[k] ?? RUN_DEFAULTS[k];
+const file = positionals[0] ? path.resolve(positionals[0]) : spec?.try ?? null;
 if (!file || !opt.steps || !fs.existsSync(path.join(repo, 'bin/reader.js'))) {
-  console.error('usage: browse.mjs <file.md> --steps <steps.json> --repo <reader checkout> [--browser chromium|webkit|firefox|safari|all] [--theme light|dark|light,dark] [--phone] [--zoom 2] [--forced-colors] [--dev] [--out <dir>] [--plan]');
+  console.error(USAGE);
   process.exit(2);
 }
 const browsers = opt.browser === 'all' ? BROWSERS : opt.browser.split(',');
 const themes = opt.theme ? opt.theme.split(',') : [null];
+// The same, for the shots page's defaults, where `browsers` and `themes` are its own.
+const runBrowsers = browsers;
+const runThemes = themes;
 for (const [what, asked, known] of [['--browser', browsers, BROWSERS], ['--theme', themes.filter(Boolean), THEMES]]) {
   const odd = asked.filter((a) => !known.includes(a));
   if (odd.length) {
@@ -110,7 +158,11 @@ for (const [what, asked, known] of [['--browser', browsers, BROWSERS], ['--theme
     process.exit(2);
   }
 }
-const steps = JSON.parse(fs.readFileSync(opt.steps, 'utf8'));
+if (!spec.steps) {
+  console.error(`${opt.steps} is neither a list of steps nor { "steps": [...] } with how it's run`);
+  process.exit(2);
+}
+const steps = spec.steps;
 const ACTIONS = ['work', 'click', 'tap', 'drag', 'type', 'press', 'wait', 'until', 'eval', 'console', 'shot', 'sleep'];
 // Each step names one action, checked before anything starts.
 for (const [i, s] of steps.entries()) {
@@ -136,8 +188,9 @@ const label = labelOf(opt.browser, opt.theme);
 fs.mkdirSync(opt.out, { recursive: true });
 
 /** What a run's shots are named with: its browser, how it's seen, and its theme. */
-function labelOf(browser, theme) {
-  return `${browser}${opt.phone ? '-phone' : ''}${zoom !== 1 ? `-zoom${opt.zoom}` : ''}${opt['forced-colors'] ? '-forced' : ''}${theme ? `-${theme}` : ''}`;
+function labelOf(browser, theme, f = opt) {
+  const z = Number(f.zoom ?? 1);
+  return `${browser}${f.phone ? '-phone' : ''}${z !== 1 ? `-zoom${f.zoom}` : ''}${f['forced-colors'] ? '-forced' : ''}${theme ? `-${theme}` : ''}`;
 }
 
 /** The element a step acts in: the app, null; `"frame": true`, the page's #preview; a name, that frame, `"frame": "stage"` for Present's. */
@@ -196,11 +249,11 @@ async function runEach() {
 }
 
 /** The reader page of every run's shots: each shot by its name, a column to a browser, a row of them to a theme. */
-function shotsPage(outcome) {
-  const names = [...new Set([...steps.filter((s) => 'shot' in s).map((s) => String(s.shot)), 'failed'])];
-  const has = (browser, theme, name) => fs.existsSync(path.join(opt.out, `${labelOf(browser, theme)}-${name}.png`));
-  const lines = ['---', `title: Shots of ${path.basename(file)}`, '---', ''];
-  lines.push(`Steps: \`${path.basename(opt.steps)}\`.`);
+function shotsPage(outcome, { tryFile = file, stepsPath = opt.steps, list = steps, out = opt.out, browsers = runBrowsers, themes = runThemes, f = opt } = {}) {
+  const names = [...new Set([...list.filter((s) => 'shot' in s).map((s) => String(s.shot)), 'failed'])];
+  const has = (browser, theme, name) => fs.existsSync(path.join(out, `${labelOf(browser, theme, f)}-${name}.png`));
+  const lines = ['---', `title: Shots of ${path.basename(tryFile)}`, '---', ''];
+  lines.push(`Steps: \`${path.basename(stepsPath)}\`.`);
   for (const theme of themes) {
     for (const browser of browsers) lines.push(`- ${NAMES[browser]}${theme ? `, ${theme}` : ''}: ${outcome.get(`${browser} ${theme}`)}`);
   }
@@ -211,7 +264,7 @@ function shotsPage(outcome) {
       if (theme) lines.push('', `### ${theme[0].toUpperCase()}${theme.slice(1)}`);
       lines.push('', '::: columns');
       for (const browser of browsers) {
-        const shot = `${labelOf(browser, theme)}-${name}.png`;
+        const shot = `${labelOf(browser, theme, f)}-${name}.png`;
         lines.push(`+++ ${NAMES[browser]}`, has(browser, theme, name)
           ? `![${NAMES[browser]}${theme ? `, ${theme}` : ''}: ${name}](${shot})`
           : `No shot: ${outcome.get(`${browser} ${theme}`) ?? 'not run'}.`);
@@ -220,6 +273,93 @@ function shotsPage(outcome) {
     }
   }
   return `${lines.join('\n')}\n`;
+}
+
+/**
+ * --day <day folder>: every steps file in it that says its try file (stepsFile),
+ * run as it says, so a day's checks are re-run with one command. Playwright's
+ * browsers go first, then every Safari run together at the end, as Safari
+ * takes the front: warnSafari warns once for runs back to back. Each steps
+ * file's shots go in shots/ beside it, with its page, index.md, or
+ * index-<what>.md when two share the folder. A steps file that doesn't say
+ * how it's run is listed, and makes it exit 1, as a check that can't be re-run
+ * shouldn't pass unseen. --plan lists the runs and starts nothing.
+ */
+async function runDay() {
+  const day = path.resolve(opt.day);
+  if (!fs.existsSync(day) || !fs.existsSync(path.join(repo, 'bin/reader.js'))) {
+    console.error(USAGE);
+    process.exit(2);
+  }
+  const rel = (p) => path.relative(day, p).split(path.sep).join('/');
+  const found = [];
+  (function walk(dir) {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (/^(\..*|shots|node_modules)$/.test(e.name)) continue;
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/^steps.*\.json$/.test(e.name)) found.push(p);
+    }
+  })(day);
+  found.sort();
+  const checks = [];
+  const unrun = [];
+  for (const p of found) {
+    let spec;
+    try { spec = stepsFile(p); } catch (e) { unrun.push(`${rel(p)}: ${e.message}`); continue; }
+    if (!spec.steps) { unrun.push(`${rel(p)}: it's neither a list of steps nor { "steps": [...] }`); continue; }
+    if (!spec.try) { unrun.push(`${rel(p)}: it doesn't say its try file; write it as { "try": "try-<what>.md", "browser": "all", "steps": [...] }`); continue; }
+    if (!fs.existsSync(spec.try)) { unrun.push(`${rel(p)}: its try file, ${rel(spec.try)}, isn't there`); continue; }
+    const f = { ...RUN_DEFAULTS, ...spec.run };
+    const bs = f.browser === 'all' ? BROWSERS : f.browser.split(',');
+    const ts = f.theme ? f.theme.split(',') : [null];
+    const odd = [...bs.filter((b) => !BROWSERS.includes(b)), ...ts.filter((t) => t && !THEMES.includes(t))];
+    if (odd.length) { unrun.push(`${rel(p)}: it names ${odd.join(', ')}, which isn't a browser or theme browse knows`); continue; }
+    checks.push({ p, spec, f, bs, ts, out: path.join(path.dirname(p), 'shots'), outcome: new Map() });
+  }
+  const sharing = new Map();
+  for (const c of checks) sharing.set(c.out, (sharing.get(c.out) ?? 0) + 1);
+  for (const c of checks) {
+    const what = path.basename(c.p, '.json').replace(/^steps-?/, '') || 'steps';
+    c.page = path.join(c.out, sharing.get(c.out) > 1 ? `index-${what}.md` : 'index.md');
+  }
+  const runs = checks.flatMap((c) => c.bs.flatMap((browser) => c.ts.map((theme) => ({
+    c,
+    browser,
+    theme,
+    name: `${rel(c.p)}: ${NAMES[browser]}${theme ? `, ${theme}` : ''}`,
+    skip: browser === 'safari' && (Number(c.f.zoom) !== 1 || c.f['forced-colors']) ? "--zoom and --forced-colors are Playwright's, not Safari's" : null,
+  }))));
+  // Safari's last, together; the sort is stable, so each keeps its order.
+  runs.sort((a, b) => (a.browser === 'safari') - (b.browser === 'safari'));
+  for (const u of unrun) console.log(`skip  ${u}`);
+  if (opt.plan) {
+    for (const r of runs) console.log(r.skip ? `skip  ${r.name}: ${r.skip}` : `run   ${r.name}`);
+    process.exit(0);
+  }
+  const self = new URL(import.meta.url).pathname;
+  for (const r of runs) {
+    const key = `${r.browser} ${r.theme}`;
+    if (r.skip) {
+      console.log(`skip  ${r.name}: ${r.skip}`);
+      r.c.outcome.set(key, 'skipped: not for Safari');
+      continue;
+    }
+    console.log(`----  ${r.name}`);
+    const { status } = spawnSync(process.execPath, [self, '--steps', r.c.p, '--repo', repo, '--out', r.c.out, '--browser', r.browser,
+      ...(r.theme ? ['--theme', r.theme] : []), '--step-timeout', opt['step-timeout'], '--timeout', opt.timeout], { stdio: 'inherit' });
+    r.c.outcome.set(key, status === 0 ? 'ok' : status === NOT_STARTED ? "skipped: it couldn't start" : 'failed a step');
+  }
+  let failed = unrun.length > 0;
+  for (const c of checks) {
+    fs.mkdirSync(c.out, { recursive: true });
+    fs.writeFileSync(c.page, shotsPage(c.outcome, { tryFile: c.spec.try, stepsPath: c.p, list: c.spec.steps, out: c.out, browsers: c.bs, themes: c.ts, f: c.f }));
+    const bad = [...c.outcome.values()].some((how) => how === 'failed a step');
+    failed ||= bad;
+    console.log(`${bad ? 'FAIL' : 'ok  '}  ${rel(c.p)}: ${[...c.outcome].map(([k, how]) => `${k.replace(/ (null|undefined)$/, '')} ${how}`).join('; ')}; page ${rel(c.page)}`);
+  }
+  if (unrun.length) console.log(`${unrun.length} steps file${unrun.length > 1 ? 's' : ''} couldn't be run, listed above`);
+  process.exit(failed ? 1 : 0);
 }
 
 // Everything to end, last started first. end() runs each once, whatever fails.
@@ -428,8 +568,23 @@ const freePort = () => new Promise((resolve) => {
   });
 });
 
+// Safari Technology Preview takes the front while it's driven, and with it whatever
+// the contributor is typing; nothing hands the front back (see the 2026-11-18 retro).
+// So it says so first, a notification and 5 seconds, once for runs back to back:
+// not again within two minutes of the last, which a stamp in the temp folder keeps.
+const WARNED = path.join(os.tmpdir(), 'reader-browse-safari-warned');
+async function warnSafari() {
+  try { if (Date.now() - fs.statSync(WARNED).mtimeMs < 120000) return touch(); } catch { /* never warned */ }
+  spawnSync('osascript', ['-e', 'display notification "Safari Technology Preview takes the front in 5 seconds, for a check." with title "reader: Safari check"']);
+  console.log('note  Safari Technology Preview takes the front in 5 seconds');
+  await new Promise((r) => setTimeout(r, 5000));
+  touch();
+}
+function touch() { try { fs.writeFileSync(WARNED, ''); } catch { /* warns again next time */ } }
+
 async function safari(url) {
   if (!fs.existsSync(STP)) throw new Error('Safari Technology Preview is not installed');
+  await warnSafari();
   const port = await freePort();
   // Ending the session doesn't quit the browser it started in automation mode,
   // so whichever of those wasn't running before this run is ended with it.

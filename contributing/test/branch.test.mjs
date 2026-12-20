@@ -73,6 +73,27 @@ test('an issue\'s worktree borrows the review worktree\'s node_modules, and merg
   assert.ok(fs.existsSync(path.join(wt('review-2026.11.22'), 'node_modules')), 'what it linked to stays');
 });
 
+test('an issue\'s worktree that installed its own node_modules has merge install in the review worktree', { skip: process.platform === 'win32' && 'its stand-in npm is a shell script' }, (t) => {
+  const { dir, env, branch, wt, commit } = checkout(t);
+  branch('review', '2026-11-22');
+  fs.mkdirSync(path.join(wt('review-2026.11.22'), 'node_modules'));
+  branch('issue', '21');
+  // npm install -D in the issue's worktree makes the link a folder of its own.
+  const own = path.join(wt('issue-gh-21'), 'node_modules');
+  fs.unlinkSync(own);
+  fs.mkdirSync(own);
+  commit(wt('issue-gh-21'), 'package.json', 'Add a Dependency\n\nSee gh-21');
+  // A stand-in npm, which says where it ran.
+  const bin = path.join(dir, 'bin');
+  const log = path.join(dir, 'npm.log');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'npm'), `#!/bin/sh\necho "$@ in $(pwd)" >> ${JSON.stringify(log)}\n`, { mode: 0o755 });
+  const merged = run('batch-start/scripts/branch.mjs', ['merge', '21'], { ...env, PATH: `${bin}${path.delimiter}${process.env.PATH}` });
+  assert.equal(merged.status, 0, merged.out);
+  assert.match(merged.out, /had a node_modules of its own, not the link, so an npm install there changed it: npm install in /);
+  assert.equal(fs.realpathSync(read(log).trim().replace(/^install in /, '')), fs.realpathSync(wt('review-2026.11.22')));
+});
+
 test('with no node_modules anywhere, issue says to install', (t) => {
   const { branch } = checkout(t);
   branch('review', '2026-11-22');

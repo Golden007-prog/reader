@@ -55,7 +55,8 @@ test('the index uses the config\'s names and repo, lists the items in the order 
   const { body, title } = render(index);
   assert.equal(title, 'Review 2026-11-22');
   assert.match(body, /aria-label="Send to Codex"/);
-  assert.equal(body.match(/class="task staged"/g)?.length, 2, 'a staged box for each item to look at');
+  assert.doesNotMatch(index, /multibox:|\]\[/, 'a plain box for each item to look at, no stages');
+  assert.match(index, /^- \[ \] \[Its file\]\(gh-21\/review\.md\)/m);
   assert.match(body, /<span class="section-title"[^>]*>Before merging<\/span><button type="button" class="section-done"/);
   assert.match(body, /href="https:\/\/github\.com\/acme\/reader\/issues\/23"/);
 });

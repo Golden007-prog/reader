@@ -135,6 +135,45 @@ test('an aside of a line and no more, with no replies, has nothing to fold: no c
   assert.equal(click.defaultPrevented, true, 'its line takes no click');
 });
 
+test('folding a thread by hand stays folded when the page is measured again before its toggle arrives, as when folding makes the page shorter', () => {
+  // The page watches its own size: here the test says when it changed.
+  const resized = [];
+  const p = preview({
+    before: (window) => {
+      // Shown, as the test page lays nothing out to say so.
+      window.HTMLElement.prototype.checkVisibility = () => true;
+      window.ResizeObserver = class {
+        constructor(cb) { resized.push(cb); }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      };
+    },
+  });
+  p.show(render(DOC).body);
+  const thread = () => p.document.querySelector('details.gm-thread');
+  assert.equal(thread().open, true);
+  // A browser fires `toggle` for a thread drawn open, so it's kept as open.
+  thread().dispatchEvent(new p.window.Event('toggle'));
+  // A click folds it; the page is shorter, and measured, before `toggle`
+  // comes, as a browser sends it a task later, where the test page sends it
+  // at once: held back here, and sent after.
+  const byHand = (open) => {
+    const hold = (e) => e.stopImmediatePropagation();
+    p.window.addEventListener('toggle', hold, true);
+    thread().open = open;
+    for (const cb of resized) cb([]);
+    p.window.removeEventListener('toggle', hold, true);
+    thread().dispatchEvent(new p.window.Event('toggle'));
+  };
+  byHand(false);
+  assert.equal(thread().open, false, 'still folded');
+  p.show(render(DOC).body);
+  assert.equal(thread().open, false, 'and kept over a render');
+  byHand(true);
+  assert.equal(thread().open, true, 'opened again by hand');
+});
+
 test('⌘⌥[ folds every aside that has more than its line, kept over a render, and ⌘⌥] opens every one', () => {
   const p = page();
   const threads = () => p.$$('details.gm-thread').map((d) => d.open);

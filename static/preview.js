@@ -6,10 +6,18 @@
  * swaps it into place, keeping the scroll position; it also steps through a
  * slide, scrolls in step with the editor, shows the image an image link points
  * to, and hands the app's shortcuts back up.
+ *
+ * On a page of its own, with no app around it (`Preview.alone`, gh-317),
+ * it works the page that's there as it loads, and draws again what a
+ * script of the page's posts it; a link is followed as a link, and the
+ * browser's keys, ⌘P and ⌘S among them, are the browser's. Such a page
+ * needs no `#base`, and no `#theme` till it's drawn again.
  */
 (() => {
-  const theme = document.getElementById('theme');
+  let theme = document.getElementById('theme');
   const base = document.getElementById('base');
+  // Where the page's links are from: the app's frame sets it with each render.
+  const baseHref = () => base?.href || document.baseURI;
   let dim = false;      // steps not yet shown are faint rather than hidden
 
   function reveal(k, say) {
@@ -22,7 +30,7 @@
     }
     // The deck says what just showed, in its live region: a new slide its
     // title, a step what's in it, and a slide come to whole both.
-    if (say) window.parent.postMessage({ type: 'revealed', ...say, says: saying(say, k) }, '*');
+    if (say) Preview.up({ type: 'revealed', ...say, says: saying(say, k) });
   }
 
   /** The title, if asked for, then what the steps after `from` showed: `Three. A red square`. */
@@ -174,7 +182,7 @@
     root.classList.toggle('fit-over', over);
     zoomTo(Math.floor((over ? FLOOR : zoom) * 100) / 100);
     fitted = { zoom: over ? FLOOR : zoom, fits: !over, wrapped, over };
-    window.parent.postMessage({ type: 'fit', measure, zoom: fitted.zoom, fits: fitted.fits, wrapped }, '*');
+    Preview.up({ type: 'fit', measure, zoom: fitted.zoom, fits: fitted.fits, wrapped });
   }
 
   // A code block wider than the page scrolls sideways. One that does takes
@@ -310,7 +318,7 @@
   let telling = 0;
   function tell() {
     telling = 0;
-    if (leading && !Preview.deck) window.parent.postMessage({ type: 'scrolled', line: between('top', 'line', scrollY) }, '*');
+    if (leading && !Preview.deck) Preview.up({ type: 'scrolled', line: between('top', 'line', scrollY) });
   }
   window.addEventListener('scroll', () => {
     if (leading && !telling) telling = requestAnimationFrame(tell);
@@ -325,7 +333,7 @@
   const SOURCE = '$reader/';
 
   function withinContent(page) {
-    const at = new URL(base.href);
+    const at = new URL(baseHref());
     if (!at.pathname.startsWith(CONTENT)) return;
     // The folder as if it were the top of a site of its own.
     const folder = new URL(at.pathname.slice(CONTENT.length - 1), at.origin);
@@ -424,7 +432,8 @@
   function draw(m) {
     const y = window.scrollY;
     const had = controlAt(document.activeElement);
-    if (m.base) base.href = m.base;
+    if (m.base && base) base.href = m.base;
+    if (!theme) theme = document.head.appendChild(Object.assign(document.createElement('style'), { id: 'theme' }));
     if (theme.textContent !== m.css) theme.textContent = m.css;
     dim = Boolean(m.dim);
     // Whether the page can be worked, settled before the features put back
@@ -438,6 +447,9 @@
     Preview.address = m.address && typeof m.address === 'object' ? m.address : {};
     // When the day starts, by the server (`--day-starts`).
     Preview.dayStarts = Number(m.dayStarts) || 0;
+    // The file as the editor holds it, and who's writing (gh-320).
+    Preview.source = typeof m.source === 'string' ? m.source : null;
+    Preview.writer = typeof m.writer === 'string' ? m.writer : '';
     // What features and puzzles were in the middle of carries over.
     Preview.replace(document.body, () => {
       // Put together out of the page first, so no image is asked for
@@ -510,7 +522,7 @@
     if (!Preview.fromApp(e)) return;
     const m = e.data || {};
     if (m.type === 'ping') {
-      window.parent.postMessage({ type: 'ready' }, '*');
+      Preview.up({ type: 'ready' });
     } else if (m.type === 'render') {
       show(m);
     } else if (m.type === 'start-over') {
@@ -522,12 +534,12 @@
       window.addEventListener('error', heard);
       const edits = Preview.startOver();
       window.removeEventListener('error', heard);
-      window.parent.postMessage({ type: 'started-over', edits, failed }, '*');
+      Preview.up({ type: 'started-over', edits, failed });
     } else if (m.type === 'drawn') {
       // What features drew of the last render, once all of it is in place.
       (async () => {
         while (Preview.pending().length) await Promise.all(Preview.pending());
-        window.parent.postMessage({ type: 'drawn', drawn: Preview.drawn() }, '*');
+        Preview.up({ type: 'drawn', drawn: Preview.drawn() });
       })();
     } else if (m.type === 'reveal') {
       if (waiting) Object.assign(waiting, { reveal: m.reveal }, m.say && { say: m.say }, m.scale && { scale: m.scale });
@@ -562,15 +574,17 @@
   document.addEventListener('click', (e) => {
     const a = e.target.closest && e.target.closest('a[data-anchor], a[href^="#"]');
     if (!a) return;
-    e.preventDefault();
     const href = hrefOf(a);
     let id;
-    try { id = decodeURIComponent(href.slice(1)); } catch { return; }
+    try { id = decodeURIComponent(href.slice(1)); } catch { return e.preventDefault(); }
+    const t = id ? inPage(id) : null;
+    // One the page doesn't hold is the app's to go to; on a page of its own, the browser's.
+    if (!t && Preview.alone) return;
+    e.preventDefault();
     if (!id) return;
-    const t = inPage(id);
-    if (!t) return window.parent.postMessage({ type: 'follow', href }, '*');
+    if (!t) return Preview.up({ type: 'follow', href });
     // The app names it in the address, as it does a heading it goes to.
-    if (/^H[1-6]$/.test(t.tagName)) window.parent.postMessage({ type: 'heading', id }, '*');
+    if (/^H[1-6]$/.test(t.tagName)) Preview.up({ type: 'heading', id });
     window.dispatchEvent(new CustomEvent('preview:open-to', { detail: { target: t } }));
     marks = null;
     t.scrollIntoView({ behavior: 'smooth' });
@@ -592,12 +606,12 @@
   // link on stage, where the deck shouldn't give way to another file.
   document.addEventListener('click', (e) => {
     const a = e.target.closest && e.target.closest('a[href]');
-    if (!a || Preview.deck || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    if (!a || Preview.alone || Preview.deck || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
     let url;
-    try { url = new URL(hrefOf(a), base.href); } catch { return; }
-    if (url.origin !== new URL(base.href).origin || !MARKDOWN.test(url.pathname)) return;
+    try { url = new URL(hrefOf(a), baseHref()); } catch { return; }
+    if (url.origin !== new URL(baseHref()).origin || !MARKDOWN.test(url.pathname)) return;
     e.preventDefault();
-    window.parent.postMessage({ type: 'follow', href: url.href }, '*');
+    Preview.up({ type: 'follow', href: url.href });
   });
 
   // A link to an image shows the image while it's hovered.
@@ -661,7 +675,7 @@
   document.addEventListener('click', (e) => { kept = Boolean(e.target.closest?.(KEEPS)); }, true);
   document.addEventListener('click', (e) => {
     if (!Preview.deck || kept) return;
-    window.parent.postMessage({ type: 'click', left: e.clientX < innerWidth / 3 }, '*');
+    Preview.up({ type: 'click', left: e.clientX < innerWidth / 3 });
   });
 
   // Off a slide, a swipe across the page is passed up: it turns the page of
@@ -677,7 +691,7 @@
     if (!from || Preview.deck) return;
     const dx = e.changedTouches[0].clientX - from.x;
     const dy = e.changedTouches[0].clientY - from.y;
-    if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) window.parent.postMessage({ type: 'swipe', by: dx < 0 ? 1 : -1 }, '*');
+    if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) Preview.up({ type: 'swipe', by: dx < 0 ? 1 : -1 });
   }, { passive: true });
 
   const DECK_KEYS = new Set([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End', 'Backspace']);
@@ -713,7 +727,7 @@
     const at = all.indexOf(from);
     const to = at < 0 ? (back ? all.length - 1 : 0) : at + (back ? -1 : 1);
     if (all[to]) all[to].focus();
-    else window.parent.postMessage({ type: 'untab' }, '*');
+    else Preview.up({ type: 'untab' });
   }
 
   // Clicking into the page gives this frame the keyboard, so pass the app's
@@ -722,6 +736,8 @@
   // taken, such as a puzzle's, Tab, and those that work the control that
   // has the keyboard.
   document.addEventListener('keydown', (e) => {
+    // On a page of its own, there's no app for them.
+    if (Preview.alone) return;
     const meta = e.metaKey || e.ctrlKey;
     if (Preview.deck && !meta && !e.altKey) {
       if (e.defaultPrevented) return;
@@ -733,7 +749,7 @@
       if (owns(e.target, e.key)) return;
       if (DECK_KEYS.has(e.key)) e.preventDefault();
       const { key, code, metaKey, ctrlKey, altKey, shiftKey } = e;
-      window.parent.postMessage({ type: 'key', key, code, metaKey, ctrlKey, altKey, shiftKey }, '*');
+      Preview.up({ type: 'key', key, code, metaKey, ctrlKey, altKey, shiftKey });
       return;
     }
     if (!meta && !e.altKey && e.key !== 'Escape') return;
@@ -751,8 +767,19 @@
     const typed = !e.metaKey && e.key.length === 1 && e.key.toLowerCase() !== e.code.slice(3).toLowerCase();
     if (meta && e.altKey && !typed && ['KeyN', 'KeyT', 'KeyY', 'Backspace'].includes(e.code)) e.preventDefault();
     const { key, code, metaKey, ctrlKey, altKey, shiftKey } = e;
-    window.parent.postMessage({ type: 'key', key, code, metaKey, ctrlKey, altKey, shiftKey }, '*');
+    Preview.up({ type: 'key', key, code, metaKey, ctrlKey, altKey, shiftKey });
   });
 
-  window.parent.postMessage({ type: 'ready' }, '*');
+  Preview.up({ type: 'ready' });
+
+  // On a page of its own, the page that's there is worked as it is, as if
+  // it had just been drawn: each feature's hooks run on it.
+  if (Preview.alone) {
+    Preview.replace(document.body, () => {
+      document.querySelector('.gm-doc')?.setAttribute('role', 'main');
+      Ink.set();
+    });
+    fit();
+    reachableCode();
+  }
 })();

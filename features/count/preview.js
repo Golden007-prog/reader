@@ -38,7 +38,7 @@
     if (value == null) delete views[key];
     else views[key] = value;
     show(document);
-    window.parent.postMessage({ type: 'view', key, value }, '*');
+    Preview.up({ type: 'view', key, value });
   });
   window.addEventListener('message', (e) => {
     if (!Preview.fromApp(e) || e.data?.type !== 'viewed' || typeof e.data.views !== 'object') return;
@@ -46,5 +46,5 @@
     show(document);
   });
   Preview.register({ restore: (root) => show(root) });
-  window.parent.postMessage({ type: 'views' }, '*');
+  Preview.up({ type: 'views' });
 })();

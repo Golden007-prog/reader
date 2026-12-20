@@ -1,7 +1,7 @@
 /**
  * HTTP API and static files.
  *
- *   GET  /api/info             content root and name, reader's version: { label, url, release }, and when its day starts, in minutes after midnight (`--day-starts`); `dev: true` with --dev
+ *   GET  /api/info             content root and name, reader's version: { label, url, release }, when its day starts, in minutes after midnight (`--day-starts`), and who's writing, `writer`, the first word of `git config user.name` (src/writer.js); `dev: true` with --dev
  *   GET  /api/dev              under `npm run dev` only, { boot, app }: this start of the server, and the app's own files' fingerprint (src/dev.js)
  *   GET  /api/tree             listable files, newest first, each with its date; today's date; and the folders today's file could be started in
  *   GET  /api/start-day?dir=   { from, to, mtime, css, body }: the folder's latest file, drawn whole and open, to clear its answers
@@ -18,10 +18,22 @@
  *   POST /api/restore          { trash } -> { path }: and back
  *   GET  /api/export?path=     the document as one HTML file, to save
  *   POST /api/export           { path, drawn? } -> the same, with what the preview frame drew set into it
+ *                              a branch in `mode: commenting` as a review copy, `story.review.html` (src/review.js);
+ *                              served beyond this machine, its Send back sends here (`sendBackFor`, #69)
+ *   POST /api/review-copy/close   { copy } -> { copy, open: false }: no review of it is taken from now on
+ *   POST /api/import           { html } -> { path, copy, asides }: a review copy sent back as a file, its reviewer's asides
+ *                              taken into its branch; refused, 422, naming what's wrong
+ *   POST /api/merge            { path } -> { path, merged, trash }: a branch merged into its main version (src/merge.js)
+ *   POST /api/live-link        { path } -> { url, local }: where a branch with `live-until:` is served as a live review
+ *                              page, as a reviewer reaches it; `local` when only this machine can
+ *   GET  /r/<id>               a live review page (src/review.js), drawn from its branch as it is now; 404 once it
+ *                              isn't live; reached at any name reader answers to, a reviewer's (`--review-host`) too
  *   POST /api/render           { text, path? } -> { css, body, title, deck }
  *                              { text, path?, pages: true } -> for a deck, { css, title, deck, pages: [{ body, line }] }
  *   POST /api/slides           { text, path? } -> { css, title, slides: [{ body, notes, notesHtml, line, at, budget, plan, transition }], end }
  *   GET  /content/<path>       raw bytes (PDFs, images a note links to)
+ *   POST /api/send-back        a review sent back from its copy's page, `{ copy, token, changes }` as text/plain:
+ *                              its own door, below (#69)
  *
  * In dev mode (`dev`), a path starting `$reader/` is in reader's own folder,
  * not the content root: read, never written, and nowhere else (gh-263).
@@ -32,6 +44,15 @@
  * can't set that content type without a CORS preflight, which we never
  * answer).
  *
+ * A name given in `reviewHosts` (`--review-host`) is one a reviewer reaches
+ * reader by, and reaches only /api/send-back by: every other route there is
+ * refused as a name not given is. That one route is a door of its own
+ * (`sendBack`): the one the API answers from any origin (a page opened from a
+ * file sends `Origin: null`), and as text/plain, a simple request, with no
+ * preflight; the copy's token is what lets a review in, never the origin. It
+ * takes a review of a copy still open with that copy's token and nothing
+ * else, a small body, and so many sends a token, and an address, at a time.
+ *
  * Nor another site's page: a request it makes says so (Sec-Fetch-Site), and
  * one for the API or a file of the user's is refused (`foreign`), and every
  * response but a note's images, which the preview shows, says it's for this
@@ -40,7 +61,8 @@
  *
  * The preview frames have an origin of their own, apart from the app's, which
  * serves what a frame loads and nothing else: preview.html, its scripts and
- * styles, and the scripts features draw into it (`serveFrame`). At a loopback
+ * styles, the scripts features draw into it, and the modules a feature's
+ * script imports itself, each with what it imports (`serveFrame`). At a loopback
  * name it's `frames.localhost` on the app's own port, told apart by Host:
  * another site, so another process and other cookies. Where that name can't be
  * had (Safari asks the system, which doesn't know it; the app opened by a
@@ -74,10 +96,14 @@ import { render } from './render.js';
 import { extract, closesAt } from './page.js';
 import { slides, pages, isDeck, isSlides } from './slides.js';
 import { exportHtml } from './export.js';
+import { createReviews } from './review.js';
+import { modeOf, liveOf } from './branches.js';
+import { mergeInto } from './merge.js';
 import { version } from './version.js';
 import { note, NOTE, NoteError } from './soundfont.js';
 import { devInfo } from './dev.js';
 import { FEATURES } from '../features/index.js';
+import { writer as askWriter } from './writer.js';
 import { READ } from '../static/app/address.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -89,6 +115,16 @@ export const STATIC_DIR = path.join(HERE, '..', 'static');
 const STATIC_REAL = fs.realpathSync.native(STATIC_DIR);
 
 const MAX_BODY = 20 * 1024 * 1024;
+
+// The review endpoint (#69): where, how big a review may be, and how many
+// may be sent in a while, by one token and from one address (every request
+// there, refused or not).
+const SEND_BACK = '/api/send-back';
+// Where a live review page is served, `/r/<id>` (src/review.js).
+const LIVE = '/r/';
+const LIVE_ID = /^\/r\/([A-Za-z0-9_-]{16,64})$/;
+const SEND_BODY = 1024 * 1024;
+const SEND_LIMITS = { token: { max: 10, per: 10 * 60 * 1000 }, address: { max: 30, per: 10 * 60 * 1000 } };
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -114,7 +150,23 @@ const TYPES = {
 const FEATURES_DIR = fileURLToPath(new URL('../features/', import.meta.url));
 const served = (key) => FEATURES.flatMap((f) => [f[key] ?? []].flat())
   .map((file) => [`/features/${path.relative(FEATURES_DIR, file).split(path.sep).join('/')}`, file]);
-const FEATURE_SCRIPTS = new Map([...served('preview'), ...served('lazy')]);
+// And the modules a feature's script imports itself, `import()`ed from the
+// frames' origin (asides' writer, gh-320), with every module they import in
+// turn, each at its place in reader, `/features/source.js`, `/static/markdown.js`.
+const ROOT_DIR = fileURLToPath(new URL('../', import.meta.url));
+function moduleGraph(files) {
+  const seen = new Set();
+  const visit = (file) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const text = fs.readFileSync(file, 'utf8');
+    for (const m of text.matchAll(/^\s*(?:import|export)\b[^'"`;]*?\bfrom\s*['"](\.{1,2}\/[^'"]+)['"]/gm)) visit(path.resolve(path.dirname(file), m[1]));
+  };
+  files.forEach(visit);
+  return [...seen].map((file) => [`/${path.relative(ROOT_DIR, file).split(path.sep).join('/')}`, file]);
+}
+const FEATURE_MODULES = moduleGraph(FEATURES.flatMap((f) => [f.modules ?? []].flat()));
+const FEATURE_SCRIPTS = new Map([...served('preview'), ...served('lazy'), ...FEATURE_MODULES]);
 const PREVIEW_SCRIPTS = served('preview').map(([src]) => `<script src="${src}"></script>`).join('\n');
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
@@ -243,8 +295,11 @@ const CONTENT_SANDBOX = { 'Content-Security-Policy': 'sandbox' };
  * the preview frames' second port, listens once it does (`listenFrames`), and
  * closes with it.
  */
-export function createServer({ root, allowHosts = [], now = Date.now, dayStarts = 0, soundfont = {}, dev = false, restarts = false }) {
+export function createServer({ root, allowHosts = [], reviewHosts = [], now = Date.now, dayStarts = 0, soundfont = {}, dev = false, restarts = false, writer }) {
   const content = createContent(root);
+  const reviews = createReviews(content);
+  // Who's writing, by git, unless told (a test): asked now, not waited on.
+  const writing = writer !== undefined ? Promise.resolve(String(writer ?? '')) : askWriter(content.root);
   // reader's own folder, for `$reader/…` in dev mode only, as it says where
   // reader is installed; read, never written.
   const source = dev ? createContent(path.resolve(HERE, '..')) : null;
@@ -265,6 +320,10 @@ export function createServer({ root, allowHosts = [], now = Date.now, dayStarts 
   // Which reader this is, worked out now, while nothing's waiting on it.
   const known = version();
   const hosts = new Set([...LOOPBACK, ...allowHosts.map((h) => h.toLowerCase())]);
+  // The names a reviewer reaches the review endpoint by, and nothing else.
+  const reviewing = reviewHostsOf(reviewHosts, hosts);
+  const reviewOnly = new Set(reviewing.map((r) => r.name));
+  const sends = { token: limiter(SEND_LIMITS.token), address: limiter(SEND_LIMITS.address) };
 
   const listener = (handler) => http.createServer(async (req, res) => {
     // For this origin only, unless what's sent is for the preview (`open`).
@@ -344,10 +403,15 @@ export function createServer({ root, allowHosts = [], now = Date.now, dayStarts 
   async function handle(req, res) {
     const host = nameOf(req);
     if (host === FRAME_HOST) return serveFrame(open(res), req, 'name');
-    if (!hosts.has(host)) return send(res, 403, 'forbidden host', 'text/plain');
+    if (!hosts.has(host) && !reviewOnly.has(host)) return send(res, 403, 'forbidden host', 'text/plain');
 
     const url = urlOf(req);
     const route = url.pathname;
+    // A review sent back, at any name reader answers to; at a reviewer's,
+    // that, and nothing else.
+    if (route === SEND_BACK) return sendBack(req, res);
+    if (route.startsWith(LIVE)) return serveLive(req, res, route);
+    if (!hosts.has(host)) return send(res, 403, 'forbidden host', 'text/plain');
     // The same machine, by the one loopback name a policy can't name; by
     // localhost, which is ::1 too, when that's all that's listened on.
     if (host === '[::1]') {
@@ -358,14 +422,23 @@ export function createServer({ root, allowHosts = [], now = Date.now, dayStarts 
 
     if (req.method === 'GET' || req.method === 'HEAD') {
       if (route === '/api/info') {
-        return sendJson(res, { root: content.root, name: path.basename(content.root), version: await known, dayStarts, ...(started && { dev: true }) });
+        return sendJson(res, { root: content.root, name: path.basename(content.root), version: await known, dayStarts, writer: await writing, ...(started && { dev: true }) });
       }
       if (route === '/api/dev' && started) return sendJson(res, started);
       if (route === '/api/tree') {
         const day = today(now, dayStarts);
         // Each file's front matter read once, for both.
         const files = content.dated();
-        return sendJson(res, { files, today: day, starts: content.startable(day, files) });
+        // A reviewed file a review was sent back to says when it came.
+        const arrived = reviews.arrivals();
+        // A branch with live-until says whether it's live now, and if not, why.
+        const at = now();
+        const listed = files.map(({ liveText, ...f }) => ({
+          ...f,
+          ...(arrived.has(f.path) && { arrived: arrived.get(f.path) }),
+          ...(liveText != null && { live: liveOf(liveText, at) }),
+        }));
+        return sendJson(res, { files: listed, today: day, starts: content.startable(day, files) });
       }
       if (route === '/api/start-day') {
         const { text, ...start } = content.startFrom(url.searchParams.get('dir') ?? '', today(now, dayStarts));
@@ -383,7 +456,7 @@ export function createServer({ root, allowHosts = [], now = Date.now, dayStarts 
         return sendJson(res, { ...plan, css, body });
       }
       if (route === '/api/file') return sendJson(res, readAny(url.searchParams.get('path')));
-      if (route === '/api/export') return sendExport(res, url.searchParams.get('path') || '');
+      if (route === '/api/export') return sendExport(req, res, url.searchParams.get('path') || '');
       if (route.startsWith('/content/')) {
         const [from, rel] = where(decode(route.slice('/content/'.length)));
         const { abs } = from.statFile(rel);
@@ -434,7 +507,16 @@ export function createServer({ root, allowHosts = [], now = Date.now, dayStarts 
       });
       return sendJson(res, result);
     }
-    if (route === '/api/export' && req.method === 'POST') return sendExport(res, body.path, body.drawn);
+    if (route === '/api/export' && req.method === 'POST') return sendExport(req, res, body.path, body.drawn);
+    if (route === '/api/review-copy/close' && req.method === 'POST') {
+      if (typeof body.copy !== 'string') throw badRequest('copy must be a string');
+      return sendJson(res, reviews.close(body.copy));
+    }
+    if (route === '/api/import' && req.method === 'POST') {
+      if (typeof body.html !== 'string') throw badRequest('html must be a string');
+      return sendJson(res, reviews.importCopy(body.html));
+    }
+    if (route === '/api/merge' && req.method === 'POST') return sendJson(res, mergeBranch(body.path));
     if (route === '/api/new' && req.method === 'POST') {
       return sendJson(res, content.create(body.name));
     }
@@ -447,20 +529,138 @@ export function createServer({ root, allowHosts = [], now = Date.now, dayStarts 
     }
     if (route === '/api/promote' && req.method === 'POST') return sendJson(res, content.promote(body.path, body.base));
     if (route === '/api/rename' && req.method === 'POST') return sendJson(res, content.rename(body.moves));
-    if (route === '/api/trash' && req.method === 'POST') return sendJson(res, content.trash(body.path));
+    if (route === '/api/trash' && req.method === 'POST') {
+      const out = content.trash(body.path);
+      reviews.trashed(body.path);
+      return sendJson(res, out);
+    }
+    if (route === '/api/live-link' && req.method === 'POST') {
+      const { id } = reviews.liveLink(body.path, { writer: await writing, now: now() });
+      const at = reachable(req);
+      return sendJson(res, { url: `${at.origin}${LIVE}${id}`, local: at.local });
+    }
     if (route === '/api/restore' && req.method === 'POST') return sendJson(res, content.restore(body.trash));
     if (route === '/api/extract' && req.method === 'POST') return sendJson(res, content.extract(body.path, body));
     if (route === '/api/unextract' && req.method === 'POST') return sendJson(res, content.unextract(body.path, body));
     return send(res, 404, 'not found', 'text/plain');
   }
 
-  function sendExport(res, rel, drawn) {
+  /**
+   * Where a review copy issued at `req` sends its review back: a reviewer's
+   * name for reader, or, serving beyond this machine, the name the writer
+   * has it by, or else the first other it answers to; the app's port as the
+   * writer has it. Null on this machine alone, and the copy saves a file.
+   * Not by an IPv6 address, which a page's policy can't name.
+   */
+  function sendBackFor(req) {
+    const at = reachable(req);
+    return at.local ? null : `${at.origin}${SEND_BACK}`;
+  }
+
+  /**
+   * The origin a reviewer reaches this reader by, for a page of the app's
+   * at `req`: as `sendBackFor` says, `{ origin, local }`, `local` when
+   * there's no name but this machine's, and `origin` this machine's then.
+   */
+  function reachable(req) {
+    const [review] = reviewing;
+    if (review) return { origin: review.origin ?? `http://${review.name}:${portOf(req)}`, local: false };
+    const name = nameOf(req);
+    const other = LOOPBACK.has(name) || name.startsWith('[') ? allowHosts.map((h) => h.toLowerCase()).find((h) => !LOOPBACK.has(h) && !h.startsWith('[')) : name;
+    if (other) return { origin: `http://${other}:${portOf(req)}`, local: false };
+    return { origin: `http://${name.startsWith('[') ? '127.0.0.1' : name}:${portOf(req)}`, local: true };
+  }
+
+  /**
+   * A live review page (src/review.js), at any name reader answers to:
+   * drawn from its branch as it is now, sending its asides to this same
+   * origin's door, or a reviewer's name for reader's, if it was reached by
+   * one with an origin of its own (a proxy's). 404, saying no more, for
+   * one that isn't, or is no longer, live.
+   */
+  async function serveLive(req, res, route) {
+    if (!['GET', 'HEAD'].includes(req.method)) return send(res, 405, 'method not allowed', 'text/plain', { Allow: 'GET' });
+    const id = LIVE_ID.exec(route)?.[1];
+    const host = nameOf(req);
+    const by = reviewing.find((r) => r.name === host);
+    const origin = by?.origin ?? `http://${host.startsWith('[') ? '127.0.0.1' : host}:${portOf(req)}`;
+    const page = id && await reviews.livePage(id, { send: `${origin}${SEND_BACK}`, writer: await writing, now: now() });
+    if (!page) return send(res, 404, 'not found', 'text/plain');
+    return send(res, 200, page.html, TYPES['.html'], { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' });
+  }
+
+  /**
+   * The review endpoint (#69): a review sent back from its copy's page, as
+   * text/plain, `{ copy, token, changes }`, from anywhere that can reach it.
+   * Its answers may be read by any origin, as nothing but the token lets a
+   * review in, and nothing in an answer is worth more than the review sent.
+   * Refused: too many sends from an address (every request there counts,
+   * refused or not) or with a token, 429; a body over SEND_BODY, 413; not
+   * text/plain, 415; a token that isn't the copy's, or a copy closed, 403;
+   * and a review `importReview` refuses, 422.
+   */
+  async function sendBack(req, res) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    open(res);
+    const wait = sends.address(req.socket.remoteAddress ?? '');
+    if (wait) return tooMany(res, wait);
+    // Not asked for, as a simple request has none; answered for a browser
+    // that asks anyway, as for a device on the reviewer's own network.
+    if (req.method === 'OPTIONS') {
+      return send(res, 204, '', 'text/plain', {
+        'Access-Control-Allow-Methods': 'POST',
+        'Access-Control-Max-Age': '600',
+        ...(req.headers['access-control-request-private-network'] === 'true' && { 'Access-Control-Allow-Private-Network': 'true' }),
+      });
+    }
+    if (req.method !== 'POST') return send(res, 405, 'method not allowed', 'text/plain', { Allow: 'POST' });
+    if (!/^text\/plain\s*(;|$)/i.test(req.headers['content-type'] || '')) return send(res, 415, 'expected text/plain', 'text/plain');
+    const body = await readJson(req, SEND_BODY);
+    if (typeof body.copy !== 'string' || typeof body.token !== 'string' || !Array.isArray(body.changes) || (body.base != null && typeof body.base !== 'string')) {
+      throw badRequest('A review sent back is { copy, token, changes }, and a live page\'s its base too');
+    }
+    const again = sends.token(body.token);
+    if (again) return tooMany(res, again);
+    let taken;
+    try {
+      taken = reviews.receive({ copy: body.copy, changes: body.changes, ...(body.base != null && { base: body.base }) }, body.token, { now: now() });
+    } catch (err) {
+      if (err.status && err.status !== 500) throw err;
+      // What went wrong here is the writer's to see, not the sender's.
+      console.error(err);
+      throw new Error('the review could not be taken', { cause: err });
+    }
+    return sendJson(res, taken);
+  }
+
+  /** Merges the branch `rel` into its main version (src/merge.js), and keeps that it was. */
+  function mergeBranch(rel) {
+    const out = mergeInto(content, rel);
+    reviews.merged(rel);
+    return out;
+  }
+
+  /**
+   * The document as one HTML file; a branch in `mode: commenting` as a
+   * review copy (src/review.js), which sends its review back here when it
+   * can be reached.
+   */
+  async function sendExport(req, res, rel, drawn) {
     if (!DOC_EXTS.has(path.extname(String(rel)).toLowerCase())) throw new PathError(`not a document: ${rel}`);
-    const { name, html } = exportHtml(content, rel, drawn);
-    // Saved, never shown here: it carries a script of its own.
+    if (modeOf(content.read(rel).text) === 'commenting') {
+      const { name, html } = await reviews.exportCopy(rel, { drawn, send: sendBackFor(req), writer: await writing });
+      return sendSaved(res, name, html);
+    }
+    const { name, html } = exportHtml(content, rel, { drawn });
+    return sendSaved(res, name, html);
+  }
+
+  // Saved, never shown here: it carries a script of its own.
+  function sendSaved(res, name, html, headers = {}) {
     return send(res, 200, html, TYPES['.html'], {
       ...CONTENT_SANDBOX,
       'Content-Disposition': `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+      ...headers,
     });
   }
 
@@ -567,22 +767,79 @@ function sendFile(res, abs, headers) {
   send(res, 200, fs.readFileSync(abs), type, headers);
 }
 
-function readJson(req) {
+/**
+ * The names a reviewer reaches reader by (`--review-host`): each a name, or
+ * an origin, `https://name` or `http://name:port`, where a proxy in front of
+ * reader takes it in, `{ name, origin }`. Never one reader answers to in
+ * full, `hosts`, which would let a reviewer at it reach everything.
+ */
+export function reviewHostsOf(list, hosts = new Set(LOOPBACK)) {
+  return list.map((given) => {
+    const value = String(given).trim();
+    let name = value.toLowerCase();
+    let origin;
+    if (value.includes('://')) {
+      let url;
+      try {
+        url = new URL(value);
+      } catch {
+        throw new TypeError(`a review host is a name or an origin like https://name: ${value}`);
+      }
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+        throw new TypeError(`a review host is a name or an origin like https://name, with nothing after it: ${value}`);
+      }
+      ({ hostname: name, origin } = url);
+    }
+    if (!name || /[\s/?#@]/.test(name)) throw new TypeError(`a review host is a name or an origin like https://name: ${value}`);
+    if (hosts.has(name) || LOOPBACK.has(name)) {
+      throw new TypeError(`${name} is a name reader answers to in full (this machine's, or one of --host, --allow-host or --tailscale), so it can't be a reviewer's too`);
+    }
+    return { name, origin };
+  });
+}
+
+/**
+ * A count of what each key does in a while, `{ max, per }` ms: `take(key)`
+ * counts one more and gives back 0, or, once the key has had its `max` in
+ * the last `per`, the seconds until it may again.
+ */
+function limiter({ max, per }) {
+  const seen = new Map();
+  return (key) => {
+    const at = Date.now();
+    // What's past is forgotten, so keys don't pile up.
+    if (seen.size > 10000) for (const [k, times] of seen) if (times.at(-1) <= at - per) seen.delete(k);
+    const times = (seen.get(key) ?? []).filter((t) => t > at - per);
+    if (times.length >= max) {
+      seen.set(key, times);
+      return Math.max(1, Math.ceil((times[0] + per - at) / 1000));
+    }
+    times.push(at);
+    seen.set(key, times);
+    return 0;
+  };
+}
+
+function tooMany(res, seconds) {
+  send(res, 429, 'too many reviews sent: try again later', 'text/plain', { 'Retry-After': String(seconds) });
+}
+
+function readJson(req, limit = MAX_BODY) {
   return new Promise((resolve, reject) => {
     // A body too large is read to its end and dropped, and then answered
     // with a 413: answering sooner and destroying the request reset the
     // connection while the client was still sending, so it never saw the 413.
     const chunks = [];
     let size = Number(req.headers['content-length']) || 0;
-    if (size <= MAX_BODY) size = 0;
+    if (size <= limit) size = 0;
     req.on('data', (c) => {
-      if (size > MAX_BODY) return;
+      if (size > limit) return;
       size += c.length;
-      if (size > MAX_BODY) chunks.length = 0;
+      if (size > limit) chunks.length = 0;
       else chunks.push(c);
     });
     req.on('end', () => {
-      if (size > MAX_BODY) return reject(Object.assign(new Error('request too large'), { status: 413 }));
+      if (size > limit) return reject(Object.assign(new Error('request too large'), { status: 413 }));
       let body;
       try {
         body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');

@@ -173,6 +173,12 @@ test("the app's ok and warn read where they're drawn, and the toast's ink on war
   }
 });
 
+test("a review's dot, on a file's row, reads at 3:1 on the list, its row and the page around it", () => {
+  for (const [theme, t] of [['light', light], ['dark', dark]]) {
+    for (const ground of ['bg', 'panel', 'row']) readable(t.news, t[ground], `${theme} --news on --${ground}`, 3);
+  }
+});
+
 test("the speaker view's pace reads on its ground", () => {
   for (const [theme, s] of Object.entries(speakers)) {
     for (const ink of ['ahead', 'on-pace', 'behind', 'warn']) for (const ground of ['bg', 'panel']) readable(s[ink], s[ground], `${theme} ${ink} on --${ground}`);
@@ -207,6 +213,10 @@ test("the document's inks read on its paper and every ground on it, light and da
       for (const ink of ['ink', 'ink-soft', 'ink-done', 'aside-ink', 'accent']) readable(t[`gm-${ink}`], t[`gm-${ground}`], `${theme} --gm-${ink} on --gm-${ground}`);
     }
   }
+});
+
+test("an unmerged block's rule is drawn in a control's ink, which the next test holds at 3:1", () => {
+  assert.match(read('features/unmerged/unmerged.css'), /\.unmerged \{[^}]*border-left: 3px dashed var\(--gm-control-ink\)/);
 });
 
 test("a control's mark, a check or a chevron, reads at 3:1 on the paper, light and dark, and with more contrast asked for", () => {

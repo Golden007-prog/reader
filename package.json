@@ -3,12 +3,19 @@
   "version": "0.0.5",
   "description": "A local two-pane reader/editor for a directory of markdown: rendered on the left, editable on the right, with asides set in a column of their own.",
   "type": "module",
+  "exports": {
+    "./render": "./api/render.js",
+    "./export": "./api/export.js",
+    "./asides": "./features/asides/api.js",
+    "./build": "./api/build.js"
+  },
   "bin": {
     "reader": "./bin/reader.js"
   },
   "scripts": {
     "start": "node bin/reader.js",
     "dev": "node scripts/dev.js",
+    "build": "node scripts/build.js",
     "test": "node --test",
     "lint": "eslint .",
     "shots": "node scripts/shots.js"
@@ -21,9 +28,18 @@
     "markdown-it": "^15.0.3",
     "markdown-it-emoji": "^3.1.0"
   },
+  "peerDependencies": {
+    "esbuild": "^0.28.2"
+  },
+  "peerDependenciesMeta": {
+    "esbuild": {
+      "optional": true
+    }
+  },
   "license": "MIT",
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "esbuild": "^0.28.2",
     "eslint": "^10.15.0",
     "globals": "^17.14.0",
     "happy-dom": "^21.0.4",

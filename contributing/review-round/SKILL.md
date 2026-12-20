@@ -16,9 +16,11 @@ Both of us write these files. A write can land over their typing, which has cost
 The watcher wakes you for every box ticked since it last looked, and they keep reviewing while you work, so a send mustn't wait behind a build.
 
 - **Do it yourself** when `npm test` and lint are enough to know it's right: answers, asides, issues, tries, outcomes, docs, skills and contributing scripts, a test to update, a one-line fix a unit test covers.
-- **Hand it to a fork** (the Agent tool's `fork`, which keeps this conversation) when it's checked with `browse.mjs`, as anything seen or clicked is; when it touches more than one feature; when its cause isn't known yet; or when it builds a whole issue. Reproduce it first yourself, as the answer needs it, and give the fork what you found and the steps. It works in a worktree of its own off the review branch (`.claude/worktrees/`), commits there, checks it in every browser, and reports; it can't ask them anything, so where it's unsure it stops and says so.
+- **Hand it to a fork** when it's checked with `browse.mjs`, as anything seen or clicked is; when it touches more than one feature; when its cause isn't known yet; or when it builds a whole issue. Reproduce it first yourself, as the answer needs it. Start the fork fresh, a general-purpose agent with a brief, rather than the Agent tool's `fork`, which carries this whole conversation into every call it makes: the brief names the item's folder, its `review.md` and try files, the worktree, what you found and the steps, and the skills it follows. Being tried from the 2026-11-18 retro: `cost.mjs` says whether it's cheaper, and if a fork misses what the conversation would have told it, say so in the retro. It works in a worktree of its own off the review branch (`.claude/worktrees/`), commits there, checks it in every browser, and reports; it can't ask them anything, so where it's unsure it stops and says so.
 - **Something you started that grows** past that line goes to a fork with what you'd found, rather than your finishing it.
-- **Only you merge,** one fork's work at a time, onto the review branch, with the tests run, and only you write the index. One job runs for an item at a time: a second send on it waits for the first. Safari Technology Preview runs one session at a time, so its checks take turns.
+- **Only you merge,** one fork's work at a time, onto the review branch, with the tests run, and only you write the index. One job runs for an item at a time: a second send on it waits for the first. Safari Technology Preview runs one session at a time, so its checks take turns, and it takes the front from whatever the contributor is typing in, which nothing can hand back: while they're in the review, keep a round's Safari checks for its end, back to back, so it takes the front once; `browse.mjs` warns with a notification and 5 seconds before the first. Playwright's browsers take nothing, so run those as each item is done.
+- **Long output stays in a file:** `npm test`, lint and `browse.mjs` write to a file in your scratch folder, and you read back only the pass and fail lines and what failed, as everything read stays in the conversation for every call after it.
+- **A new session** each morning or half-day of rounds; the index says where things stand.
 - Say in the reply what went to a fork, and answer what you can meanwhile; when its work is merged, say so there; under `npm run dev`, the page shows it by itself.
 
 ## For each `~#` aside or waiting card
@@ -39,9 +41,9 @@ That only finds asides and retro cards, so always read the whole sent file too: 
 ## When something settles
 
 - **Settled in chat:** add `Decision:` under the item right then, with why and what was turned down. Old decisions stay, struck through. Chat is faster, but it's lost in a crash, and the file is the record.
-- Tick the staged box's stage, and give a Done item its outcome, as `review-open` says: an aside, `~co …`, in the margin under what it settles, never among its choices.
-- When an item is Done, move it to **Done** at the bottom of the index, so that what's open stays at the top.
-- **A criterion added to an item already done reopens it,** so that it's plain there's more to do: in its file, untick `# [ ] Review` and `## [ ] Acceptance Criteria`; in the index, move it back to **Please look**, with none of its stages ticked, and a line under it saying what's new.
+- Tick an item's box once its file's Review is done, and give a Done item its outcome, as `review-open` says: an aside, `~co …`, in the margin under what it settles, never among its choices.
+- When an item is Done, it moves to **Done** at the bottom of the index, so that what's open stays at the top; `round-end.mjs` moves it (below).
+- **A criterion added to an item already done reopens it,** so that it's plain there's more to do: in its file, untick `# [ ] Review` and `## [ ] Acceptance Criteria`; in the index, `round-end.mjs` moves it back to **Please look**, its box unticked, and you fill in the line under it saying what's new.
 - **A thread that gets long:** suggest breaking it out into a file of its own.
 - Ask whether a piece exists only to support another before building it: "This warning is here because the icon disappears; should it disappear?"
 - Fixes during review are commits ending `Polish gh-N` on the branch. If the server's code changed and they're looking, say so first.
@@ -50,6 +52,6 @@ That only finds asides and retro cards, so always read the whole sent file too: 
 ## Finish the round
 
 - Run `asides-open` again, and give its mark, `~~c`, to any line of yours it lists under "To check" that's a reply carried on, indented as before gh-305; one that's the page's own stays.
-- Untick their **Send to <ai>**, so that they know it's done.
+- Run `node scripts/round-end.mjs <day folder>` rather than doing these by hand: it ticks an item's box in the index once its file's `# [x] Review` is, and moves it to **Done**; moves one whose Review is unticked again back to **Please look**, with a `<fill>` for what's new; and unticks each **Send to <ai>** with nothing left waiting in what it's about, so that they know it's done. It says what it changed, and each Send it left ticked, with what's still waiting. Then rewrite a moved item's line to say how it ended, and fill in what's new on one that came back.
 - Start the watcher again, in the background: `node scripts/send-watch.mjs 2000 --once`. It watches every day folder. Don't tell them each time.
 - In chat: only what they need, and what's next.

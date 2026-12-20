@@ -29,7 +29,7 @@
     if (!key) return;
     picked = [key, ...picked.filter((k) => k !== key)];
     show(document);
-    window.parent.postMessage({ type: 'pick', key }, '*');
+    Preview.up({ type: 'pick', key });
   });
   window.addEventListener('message', (e) => {
     if (!Preview.fromApp(e) || e.data?.type !== 'picked' || !Array.isArray(e.data.keys)) return;
@@ -37,5 +37,5 @@
     show(document);
   });
   Preview.register({ restore: (root) => show(root) });
-  window.parent.postMessage({ type: 'picks' }, '*');
+  Preview.up({ type: 'picks' });
 })();

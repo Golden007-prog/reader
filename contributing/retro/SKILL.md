@@ -11,12 +11,15 @@ description: Run a retro of a review round in reader-markdown with the contribut
 
 ## Write the cards
 
+Open the retro with what this review cost against the last, under its first lines, from `node scripts/cost.mjs <last review date> <this review date>`, and say what moved it: how long sessions ran, forks, the size of the batch.
+
 Before writing, gather evidence rather than going from memory: the review file, the commits, whether earlier Tries really happened. If you've lost part of the conversation, say so at the top of the file.
 
 - Syntax is in `docs/notes.md`: `Good (<ai>):`, `Bad (<ai>):`, `Try (<ai>):`. Answers are `A (<ai>):`. Continuation lines carry straight on, with no blank line, and each sentence on its own line. Don't start a continuation line with `Good:`, as each of those is a card of its own.
 - Keep code on one line inside a card, since a fence ends it.
 - Be honest about your own misses, especially promises from the last retro. Cover what they ask about: the watcher, the back-and-forth, how well what's left is understood, the quality of their input.
 - Answer each carried Try: did it happen, how did it go, and what now?
+- End with a `Try (<ai>):` card naming at most three steps from this review's skills that were done by hand and that a script could do the same each time, each with a proposal. What's agreed is built before the next batch, its card ending `Outcome: <what>, waiting on me`, which `batch-start` lists as owed until it's done.
 
 ## One discussion at a time
 

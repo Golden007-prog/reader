@@ -17,12 +17,13 @@ import { setSaveState, updateCounts, toast } from './status.js';
 import { updatePresentable } from './deck.js';
 import { openIn, listSeen, showList, toggleDrawer } from './modes.js';
 import { folderView, filtered, findGroup, groupOf, hasFolder, dirOf, splitPath } from './versions.js';
-import { branch, rename, trash, promote } from './manage.js';
+import { branch, rename, trash, promote, merge, copyLiveLink } from './manage.js';
 import { drawOutline, entryKey, pickKey } from './outline.js';
 import { startToday } from './starting.js';
 import { drawCopy } from './copying.js';
 import { goToHeading } from './goto.js';
 import { ICONS, icon } from './icons.js';
+import { newReview, seeReview } from './reviewing.js';
 
 const LONG_PRESS = 500;
 
@@ -201,12 +202,29 @@ function button(cls, name, sub) {
   return b;
 }
 
+/** A row's mark that a review was sent back to one of `files`, not opened since (reviewing.js). */
+function arrived(b, files) {
+  if (!files.some(newReview)) return;
+  const mark = document.createElement('span');
+  mark.className = 'arrived';
+  // A dot, its words for a screen reader and the pointer.
+  mark.textContent = 'review in';
+  mark.title = 'A review came back, not yet opened';
+  // At the name's upper right: the two in a line of their own, over the row's sub.
+  const name = b.querySelector('.name');
+  const line = document.createElement('span');
+  line.className = 'name-line';
+  name.replaceWith(line);
+  line.append(name, mark);
+}
+
 /** A file, or a file and its versions, which opens the main one. */
 function rowItem(row, { dir = '' } = {}) {
   const li = document.createElement('li');
   if (row.kind === 'file') {
     const f = row.file;
     const b = button('file', row.name, [dir, f.type === 'pdf' ? 'pdf' : ''].filter(Boolean).join(' · '));
+    arrived(b, [f]);
     fileButton(b, f.path);
     li.append(b, actions([
       f.type === 'md' && action('branch', 'Branch: copy as another version', () => branch(f.path)),
@@ -216,6 +234,7 @@ function rowItem(row, { dir = '' } = {}) {
     return li;
   }
   const b = button('file group', row.name, [dir, `${row.versions.length} versions`].filter(Boolean).join(' · '));
+  arrived(b, row.versions.map((v) => v.file));
   fileButton(b, row.opens.path);
   b.dataset.group = row.name;
   b.dataset.dir = row.dir;
@@ -232,9 +251,12 @@ function versionItem(group, v) {
   const li = document.createElement('li');
   const when = new Date(v.file.mtime).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   const b = button('file', v.variant || 'main', [when, v.file.type === 'pdf' ? 'pdf' : ''].filter(Boolean).join(' · '));
+  arrived(b, [v.file]);
   fileButton(b, v.file.path);
   const md = v.file.type === 'md';
   li.append(b, actions([
+    md && v.file.live?.live && action('link', `Copy the link to ${v.variant || 'this'}'s live review page, live until ${v.file.live.until}`, () => copyLiveLink(v.file.path)),
+    md && v.variant && action('merge', `Merge ${v.variant} into the main version`, () => merge(v.file.path)),
     md && v.variant && action('promote', `Make ${v.variant} the main version`, () => promote(v.file.path, group.name)),
     md && action('branch', 'Branch: copy as another version', () => branch(v.file.path)),
     md && exportLink(v.file.path),
@@ -307,7 +329,8 @@ export function pressStart() {
 /** The two buttons have only an icon to go by, so a finger held on one says what a tooltip would. */
 export function setUpSideIcons() {
   el.newBtn.innerHTML = icon('new-file');
-  for (const b of [el.newBtn, el.startBtn]) onLongPress(b, () => toast(b.title));
+  el.importBtn.innerHTML = icon('review');
+  for (const b of [el.newBtn, el.startBtn, el.importBtn]) onLongPress(b, () => toast(b.title));
 }
 
 // A long press, one at a time.
@@ -577,6 +600,10 @@ export async function open(p) {
 
   const entry = state.files.find((f) => f.path === p);
   const type = entry?.type || (/\.pdf$/i.test(p) ? 'pdf' : 'md');
+  if (newReview(entry)) {
+    seeReview(entry);
+    drawTree();
+  }
   setConflict(false);
 
   if (type === 'pdf') {
