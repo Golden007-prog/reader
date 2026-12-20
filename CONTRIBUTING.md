@@ -207,7 +207,7 @@ feature's `api.js` for what's that feature's to know:
 
 | | |
 | --- | --- |
-| `reader/render` | `render`, `makeRenderer`, `titleOf` and `FEATURES`: markdown to a page, `{ css, body, title }`, with every feature or only some |
+| `reader/render` | `render`, `makeRenderer`, `titleOf` and `FEATURES`: markdown to a page, `{ css, body, title }`, with every feature or only some; `ready`, which waits for the code languages a page needs, in a browser |
 | `reader/export` | `exportHtml`: a page as one HTML file, as `reader export` writes it, or as a page that runs, with its source, scripts and policy of its own |
 | `reader/asides` | `declareReviewer`, `writeAside` and `readAsides`: asides written into a file as reader reads them, and read back; `readKey`, the reviewers and topics a file declares; `STYLES`, the ways to mark words; `blankComments`, the source as an export carries it |
 | `reader/build` | `readerPlugin` and `bundle`: reader's modules in another package's esbuild, for a browser, and reader's own `dist/`; the package brings its own esbuild |

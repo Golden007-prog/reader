@@ -10,7 +10,16 @@
  *
  *   import * as esbuild from 'esbuild';
  *   import { readerPlugin } from 'reader/build';
- *   await esbuild.build({ entryPoints: ['margin.js'], bundle: true, plugins: [readerPlugin()] });
+ *   await esbuild.build({
+ *     entryPoints: ['margin.js'], outdir: 'dist', bundle: true,
+ *     format: 'esm', splitting: true,   // so highlight.js's rarer languages are chunks of their own
+ *     plugins: [readerPlugin()],
+ *   });
+ *
+ * Without `splitting: true` (which needs `format: 'esm'` and `outdir`),
+ * every language highlight.js has goes back into the one file: it works,
+ * but is no smaller. Either way, `await ready(src)` from `reader/render`
+ * before `render(src)`, so a page's languages are there to highlight it.
  */
 
 export { readerPlugin, bundle } from '../build/index.js';
