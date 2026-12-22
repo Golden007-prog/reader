@@ -5,13 +5,44 @@ li.task > .choice-box, li.task > p > .choice-box {
   vertical-align: -0.1em;
   cursor: pointer;
 }
-/* Grow the radio into the list's margin so its label keeps the same alignment. */
-li.task > .choice-box, li.task > p > .choice-box {
-  --choice-target-size: 24px;
-  --choice-inline-width: 13px;
-  width: var(--choice-target-size);
-  height: var(--choice-target-size);
-  margin-left: calc(-1 * var(--gm-indent) + var(--choice-inline-width) - var(--choice-target-size));
+/* Draw a 13px mark inside a 24px target. The margins keep the row and its
+   words in place while the target extends 5.5px past the mark on each side. */
+:where(:not(.cards) > :is(ul, ol):not(.badges)) > li.task > .choice-box,
+:where(:not(.cards) > :is(ul, ol):not(.badges)) > li.task > p > .choice-box {
+  --choice-extra: 5.5px;
+  --choice-ground: var(--gm-paper);
+  --choice-ring: var(--gm-ink-soft);
+  --choice-accent: var(--gm-own, Highlight);
+  appearance: none;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  margin: calc(-1 * var(--choice-extra)) calc(var(--gm-space-3) - var(--choice-extra))
+    calc(-1 * var(--choice-extra)) calc(-1 * var(--gm-indent) - var(--choice-extra));
+  border: 0;
+  background: radial-gradient(circle,
+    var(--choice-dot, var(--choice-ground)) 2.5px, var(--choice-ground) 3px 5px,
+    var(--choice-ring) 5.5px 6px, transparent 6.5px);
+}
+li.task > .choice-box:checked, li.task > p > .choice-box:checked {
+  --choice-ring: var(--choice-accent);
+  --choice-dot: var(--choice-ring);
+}
+li.task > .choice-box:disabled, li.task > p > .choice-box:disabled { --choice-ring: GrayText; }
+@media (forced-colors: active) {
+  :where(:not(.cards) > :is(ul, ol):not(.badges)) > li.task > .choice-box,
+  :where(:not(.cards) > :is(ul, ol):not(.badges)) > li.task > p > .choice-box {
+    forced-color-adjust: none;
+    --choice-ground: Canvas;
+    --choice-ring: CanvasText;
+    --choice-accent: Highlight;
+  }
+}
+/* A tight list can have less than 24px from one mark to the next. Keep
+   neighboring targets from overlapping without making either line taller. */
+:where(:not(.cards) > :is(ul, ol):not(.badges)) > li.task:has(> .choice-box, > p > .choice-box)
+  + li.task:has(> .choice-box, > p > .choice-box) {
+  margin-block-start: max(var(--gm-space-1), calc(24px - 1lh));
 }
 /* A heading's box: its title, then a Done pill at the end of its line,
    filled in the accent once its section is done, the title in done ink. */

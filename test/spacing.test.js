@@ -59,6 +59,8 @@ const OWN = new Set([
   'blockquote.quoted:not(.gm-cont)::before margin',
   'li.qa padding-left',
   'ol.badges padding-left',
+  // the minimum room between full-size radio targets in tight lists
+  ':where(:not(.cards) > :is(ul, ol):not(.badges)) > li.task:has(> .choice-box, > p > .choice-box) + li.task:has(> .choice-box, > p > .choice-box) margin-block-start',
   // hairlines: as near as a border, or on one
   '.stage-box gap',
   '.stage-box padding',
